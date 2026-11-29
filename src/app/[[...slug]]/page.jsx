@@ -68,7 +68,9 @@ export function generateStaticParams() {
     { slug: ['policy'] },
     { slug: ['faq'] },
     { slug: ['payment', 'success'] },
-    { slug: ['payment', 'cancel'] }
+    { slug: ['payment', 'cancel'] },
+    { slug: ['ebook'] },
+    { slug: ['law-summary-2570'] }
   ];
 }
 

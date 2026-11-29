@@ -45,6 +45,8 @@ export type Env = {
   OLLAMA_API_KEY?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 
   WRITER_API_KEY?: string;
   WRITER_BASE_URL?: string;

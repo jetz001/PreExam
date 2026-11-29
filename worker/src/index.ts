@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { RealtimeDO, type Env } from "./realtime";
 import { requireUserId, signJwtHs256 } from "./auth";
+import { fulfillEbookPaymentIntent, handleEbookRoutes } from "./ebooks";
 import { hashPassword, verifyPassword } from "./password";
 import { aiGeneratorState, runAIGenerator } from "./generator";
 import {
@@ -760,6 +761,11 @@ export default {
           try {
             if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
               await fulfillStripeCheckoutSession(env, event.data.object as any, stripe);
+            } else if (event.type === "payment_intent.succeeded") {
+              const pi = event.data.object as any;
+              if (pi?.metadata?.orderType === "ebook_bundle") {
+                await fulfillEbookPaymentIntent(env, pi);
+              }
             } else if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
               const session = event.data.object as any;
               if (session?.id) {
@@ -779,6 +785,11 @@ export default {
 
       if (request.method === "OPTIONS") {
       return withCors(new Response(null, { status: 204 }));
+    }
+
+    if (url.pathname.startsWith("/api/ebooks/")) {
+      const ebookRes = await handleEbookRoutes(request, env, url);
+      if (ebookRes) return ebookRes;
     }
 
     if (url.pathname === "/api/health") {
@@ -834,6 +845,7 @@ export default {
       if (!env.BUCKET) return new Response('R2 bucket not configured', { status: 500 });
 
       const key = decodeURIComponent(mediaMatch[1]);
+      if (key.startsWith('private/')) return new Response('Forbidden', { status: 403 });
       const object = await env.BUCKET.get(key);
 
       if (object === null) return new Response('Not Found', { status: 404 });
