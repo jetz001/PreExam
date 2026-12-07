@@ -103,7 +103,7 @@ export default function ArcadeChat() {
                 type="button"
                 onClick={() => setIsOpen(true)}
                 aria-label="เปิดแชทหาเพื่อนเล่นเกม"
-                className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 bg-gradient-to-r from-indigo-600/95 to-violet-600/95 backdrop-blur-md border border-white/25 text-white p-3.5 sm:p-4 rounded-full shadow-[0_12px_32px_rgba(15,5,36,0.45)] hover:brightness-110 hover:scale-105 transition-all z-[210] flex items-center justify-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
+                className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 bg-gradient-to-r from-indigo-600/95 to-violet-600/95 backdrop-blur-md border border-white/25 text-white p-3.5 sm:p-4 rounded-full shadow-[0_12px_32px_rgba(15,5,36,0.45)] hover:brightness-110 hover:scale-105 transition-all z-[210] flex items-center justify-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
             >
                 <MessageCircle className="w-6 h-6 shrink-0" strokeWidth={2.4} />
                 {unread > 0 && (
@@ -120,7 +120,7 @@ export default function ArcadeChat() {
 
     return (
         <div
-            className="fixed bottom-4 left-3 right-3 sm:left-6 sm:right-auto sm:bottom-6 sm:w-96 bg-slate-900/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] border border-white/20 flex flex-col overflow-hidden z-[210] h-[480px] max-h-[80vh]"
+            className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-6 sm:bottom-6 sm:w-96 bg-slate-900/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] border border-white/20 flex flex-col overflow-hidden z-[210] h-[480px] max-h-[80vh]"
             style={{ fontFamily: "'Sarabun', 'Nunito', sans-serif" }}
         >
             {/* Header */}
