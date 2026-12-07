@@ -18,9 +18,30 @@ import {
     Keyboard,
     User,
     Users,
+    Crown,
+    Bot,
 } from 'lucide-react';
 import examService from '../services/examService';
 import api from '../services/api';
+import { createRoomRealtimeClient } from '../services/roomRealtimeClient';
+import SpaceQuizLobby, { PLAYER_COLORS } from '../components/arcade/SpaceQuizLobby';
+
+const BOT_NAMES = [
+    'บอท น้องดาว',
+    'บอท กัปตันเอไอ',
+    'บอท จรวดซิ่ง',
+    'บอท ออโรร่า',
+    'บอท คอสมอส',
+    'บอท เนบิวลา',
+];
+
+const BOT_PROFILES = {
+    easy: { minThink: 3.2, maxThink: 7.0, accuracy: 0.55, speed: 300 },
+    normal: { minThink: 1.7, maxThink: 4.4, accuracy: 0.75, speed: 375 },
+    hard: { minThink: 0.85, maxThink: 2.5, accuracy: 0.9, speed: 440 },
+};
+
+const LOBBY_ROOM_ID = 'space_quiz_lobby';
 
 const ASSET_BASE = '/arcade/space-quiz';
 
@@ -249,11 +270,66 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
 
     // UI State
     const playMode = initialPlayMode === 'multi' ? 'multi' : 'solo';
-    const [phase, setPhase] = useState('menu'); // 'menu' | 'playing' | 'gameover'
+    const [phase, setPhase] = useState(playMode === 'multi' ? 'lobby' : 'menu'); // 'lobby' | 'room' | 'menu' | 'playing' | 'gameover'
     const [loadingQuestions, setLoadingQuestions] = useState(true);
     const [questionSource, setQuestionSource] = useState('demo'); // 'api' | 'demo'
     const [questionPool, setQuestionPool] = useState(FALLBACK_QUESTIONS);
     const [muted, setMuted] = useState(false);
+
+    // Multiplayer Lobby & Room State
+    const myIdRef = useRef(null);
+    if (!myIdRef.current) {
+        let uid = 'guest';
+        if (typeof window !== 'undefined') {
+            try {
+                const u = JSON.parse(localStorage.getItem('user') || 'null');
+                if (u?.id) uid = String(u.id);
+            } catch {
+                // ignore
+            }
+        }
+        myIdRef.current = `sq_${uid}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+    const [nickname, setNickname] = useState(() => {
+        if (typeof window === 'undefined') return 'นักบินอวกาศ';
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || 'null');
+            const name = u?.display_name || u?.username;
+            if (name) return String(name).slice(0, 20);
+        } catch {
+            // ignore
+        }
+        return `นักบิน #${Math.floor(100 + Math.random() * 900)}`;
+    });
+    const [wsConnected, setWsConnected] = useState(false);
+    const [openRooms, setOpenRooms] = useState([]);
+    const [currentRoom, setCurrentRoom] = useState(null);
+    const [botDifficulty, setBotDifficulty] = useState('normal');
+    const [roomQuestionCount, setRoomQuestionCount] = useState(10);
+    const [joinError, setJoinError] = useState('');
+    const [multiScores, setMultiScores] = useState([]); // [{ id, name, isBot, colorIndex, score, combo }]
+
+    const wsClientRef = useRef(null);
+    const currentRoomRef = useRef(null);
+    const phaseRef = useRef(phase);
+    const nicknameRef = useRef(nickname);
+    const pendingJoinTimeoutRef = useRef(null);
+    const lastStateSyncRef = useRef(0);
+    const lastBotSyncRef = useRef(0);
+
+    useEffect(() => {
+        currentRoomRef.current = currentRoom;
+    }, [currentRoom]);
+
+    useEffect(() => {
+        phaseRef.current = phase;
+    }, [phase]);
+
+    useEffect(() => {
+        nicknameRef.current = nickname;
+    }, [nickname]);
+
+    const isHost = Boolean(currentRoom && currentRoom.hostId === myIdRef.current);
 
     // Live HUD State
     const [currentQuestion, setCurrentQuestion] = useState(null);
@@ -291,6 +367,10 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
     const gameRef = useRef({
         running: false,
         mode: 'solo',
+        myId: null,
+        isHost: false,
+        roundResolvedIdx: -1,
+        ships: [],
         width: 800,
         height: 460,
         bgScroll: 0,
@@ -491,6 +571,36 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         };
     }, []);
 
+    const syncMultiScoresUI = useCallback(() => {
+        const g = gameRef.current;
+        if (g.mode !== 'multi') return;
+        const snapshot = g.ships
+            .map((s) => ({
+                id: s.id,
+                name: s.name,
+                isBot: s.isBot,
+                difficulty: s.difficulty,
+                colorIndex: s.colorIndex,
+                score: s.score,
+                combo: s.combo,
+                correctCount: s.correctCount || 0,
+            }))
+            .sort((a, b) => b.score - a.score);
+        setMultiScores(snapshot);
+    }, []);
+
+    const resetBotsForQuestion = useCallback((width) => {
+        const g = gameRef.current;
+        if (g.mode !== 'multi') return;
+        for (const s of g.ships) {
+            if (!s.isBot) continue;
+            const prof = BOT_PROFILES[s.difficulty] || BOT_PROFILES.normal;
+            s.botThinkTimer = prof.minThink + Math.random() * (prof.maxThink - prof.minThink);
+            s.botWillBeCorrect = Math.random() < prof.accuracy;
+            s.botPatrolX = Math.max(48, Math.min(width - 48, width * (0.12 + Math.random() * 0.76)));
+        }
+    }, []);
+
     const spawnChoiceMeteors = useCallback((qIdx, width) => {
         const g = gameRef.current;
         const q = g.deck[qIdx];
@@ -511,13 +621,58 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         g.meteorSpawnTimer = 0.85;
         g.questionTimer = 18;
         setTimeLeft(18);
-    }, [makeMeteor]);
+        resetBotsForQuestion(width);
+    }, [makeMeteor, resetBotsForQuestion]);
 
-    const finishGame = useCallback(() => {
+    const emitRoomMessage = useCallback((payload) => {
+        const client = wsClientRef.current;
+        const room = currentRoomRef.current;
+        if (!client || !room?.code) return;
+        client.emit('send_message', {
+            roomId: `space_quiz_room_${room.code}`,
+            from: myIdRef.current,
+            ...payload,
+        });
+    }, []);
+
+    const emitLobbyMessage = useCallback((payload) => {
+        const client = wsClientRef.current;
+        if (!client) return;
+        client.emit('send_message', {
+            roomId: LOBBY_ROOM_ID,
+            from: myIdRef.current,
+            ...payload,
+        });
+    }, []);
+
+    const finishGame = useCallback((broadcastToRoom = true) => {
         const g = gameRef.current;
         g.running = false;
-        const submitScore = g.mode === 'multi' ? Math.max(g.score, g.p2Score) : g.score;
-        setScore(g.score);
+        let submitScore = g.score;
+        if (g.mode === 'multi') {
+            const myShip = g.ships.find((s) => s.id === g.myId);
+            submitScore = myShip ? myShip.score : g.score;
+            syncMultiScoresUI();
+            if (broadcastToRoom && g.isHost && currentRoomRef.current) {
+                const updatedRoom = { ...currentRoomRef.current, status: 'waiting' };
+                setCurrentRoom(updatedRoom);
+                emitRoomMessage({
+                    sqType: 'game_over',
+                    standings: g.ships.map((s) => ({
+                        id: s.id,
+                        name: s.name,
+                        isBot: s.isBot,
+                        difficulty: s.difficulty,
+                        colorIndex: s.colorIndex,
+                        score: s.score,
+                        combo: s.combo,
+                        correctCount: s.correctCount || 0,
+                    })),
+                });
+                emitLobbyMessage({ sqType: 'room_announce', room: updatedRoom });
+            }
+        }
+        setScore(submitScore);
         setP2Score(g.p2Score);
         setMaxCombo(g.maxCombo);
         setCorrectCount(g.correctCount);
@@ -560,7 +715,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 // ignore leaderboard fetch errors
             }
         })();
-    }, [gameId]);
+    }, [emitLobbyMessage, emitRoomMessage, gameId, syncMultiScoresUI]);
 
     const advanceQuestion = useCallback(() => {
         const g = gameRef.current;
@@ -571,7 +726,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         }
         const nextIdx = g.qIdx + 1;
         if (nextIdx >= g.deck.length) {
-            finishGame();
+            finishGame(true);
             return;
         }
         g.qIdx = nextIdx;
@@ -584,17 +739,112 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
     const fireLaser = useCallback((owner = 1) => {
         const g = gameRef.current;
         if (!g.running || g.roundCooldown > 0) return;
-        if (owner === 2) {
-            if (g.mode !== 'multi' || g.p2ShootCooldown > 0) return;
-            g.p2ShootCooldown = 0.24;
-            g.lasers.push({ x: g.p2X, y: g.p2Y - 34, speed: 740, owner: 2 });
-        } else {
-            if (g.shootCooldown > 0) return;
-            g.shootCooldown = 0.24;
-            g.lasers.push({ x: g.playerX, y: g.playerY - 34, speed: 740, owner: 1 });
+        if (g.mode === 'multi') {
+            const myShip = g.ships.find((s) => s.id === g.myId);
+            if (!myShip || myShip.shootCooldown > 0) return;
+            myShip.shootCooldown = 0.24;
+            g.lasers.push({
+                x: myShip.x,
+                y: myShip.y - 34,
+                speed: 740,
+                ownerId: myShip.id,
+                colorIndex: myShip.colorIndex,
+                localAuthoritative: true,
+            });
+            emitRoomMessage({
+                sqType: 'player_fire',
+                playerId: myShip.id,
+                xNorm: myShip.x / Math.max(1, g.width),
+                yNorm: (myShip.y - 34) / Math.max(1, g.height),
+                colorIndex: myShip.colorIndex,
+            });
+            playSfx('laser');
+            return;
         }
+        if (g.shootCooldown > 0) return;
+        g.shootCooldown = 0.24;
+        g.lasers.push({ x: g.playerX, y: g.playerY - 34, speed: 740, owner: 1 });
         playSfx('laser');
-    }, [playSfx]);
+    }, [emitRoomMessage, playSfx]);
+
+    const launchMultiplayerMatch = useCallback((deck, playersList, hostFlag) => {
+        const g = gameRef.current;
+        const w = g.width || 800;
+        const h = g.height || 460;
+        g.running = true;
+        g.mode = 'multi';
+        g.myId = myIdRef.current;
+        g.isHost = hostFlag;
+        g.roundResolvedIdx = -1;
+        g.score = 0;
+        g.p2Score = 0;
+        g.lives = 3;
+        g.combo = 0;
+        g.p2Combo = 0;
+        g.maxCombo = 0;
+        g.correctCount = 0;
+        g.answeredCount = 0;
+        g.mistakes = [];
+        g.deck = deck;
+        g.qIdx = 0;
+        g.lasers = [];
+        g.particles = [];
+        g.roundCooldown = 0;
+
+        const count = Math.max(1, playersList.length);
+        g.ships = playersList.map((p, idx) => {
+            const startX = (w / (count + 1)) * (idx + 1);
+            const startY = h - 62;
+            return {
+                id: p.id,
+                name: p.name,
+                isBot: Boolean(p.isBot),
+                difficulty: p.difficulty || 'normal',
+                colorIndex: p.colorIndex ?? idx % PLAYER_COLORS.length,
+                x: startX,
+                y: startY,
+                tilt: 0,
+                score: 0,
+                combo: 0,
+                correctCount: 0,
+                invulnTimer: 0.8,
+                shootCooldown: 0,
+                botThinkTimer: 2.0,
+                botWillBeCorrect: true,
+                botPatrolX: startX,
+                remoteTargetX: null,
+                remoteTargetY: null,
+                remoteTargetTilt: 0,
+            };
+        });
+
+        if (g.bgStars.length === 0) {
+            for (let i = 0; i < 32; i++) {
+                g.bgStars.push({
+                    x: Math.random() * w,
+                    y: Math.random() * h,
+                    speed: 22 + Math.random() * 55,
+                    scale: 0.25 + Math.random() * 0.55,
+                    phase: Math.random() * Math.PI * 2,
+                });
+            }
+        }
+
+        setScore(0);
+        setCombo(0);
+        setMaxCombo(0);
+        setCorrectCount(0);
+        setAnsweredCount(0);
+        setMistakes([]);
+        setFeedback(null);
+        setScoreSaveStatus('idle');
+        setTotalQuestions(deck.length);
+        setQuestionIndex(0);
+        setCurrentQuestion(deck[0]);
+        syncMultiScoresUI();
+        spawnChoiceMeteors(0, w);
+        setPhase('playing');
+    }, [spawnChoiceMeteors, syncMultiScoresUI]);
 
     const startGame = useCallback(() => {
         // Prefer unseen questions first so rounds don't repeat!
@@ -609,7 +859,8 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         deck.forEach((q) => seenQuestionIdsRef.current.add(q.id));
         const g = gameRef.current;
         g.running = true;
-        g.mode = playMode;
+        g.mode = 'solo';
+        g.ships = [];
         g.score = 0;
         g.p2Score = 0;
         g.lives = 3;
@@ -628,12 +879,9 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         g.shootCooldown = 0;
         g.p2ShootCooldown = 0;
         g.roundCooldown = 0;
-        g.playerX = playMode === 'multi' ? g.width * 0.28 : g.width * 0.5;
+        g.playerX = g.width * 0.5;
         g.playerY = g.height - 62;
         g.playerTilt = 0;
-        g.p2X = g.width * 0.72;
-        g.p2Y = g.height - 62;
-        g.p2Tilt = 0;
 
         if (g.bgStars.length === 0) {
             for (let i = 0; i < 32; i++) {
@@ -662,7 +910,505 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         setCurrentQuestion(deck[0]);
         spawnChoiceMeteors(0, g.width);
         setPhase('playing');
-    }, [loadRandomQuestions, playMode, questionPool, spawnChoiceMeteors]);
+    }, [loadRandomQuestions, questionPool, spawnChoiceMeteors]);
+
+    // ── MULTIPLAYER REALTIME WEBSOCKET CONNECTION (Lobby + Room + Live Match Sync) ──
+    useEffect(() => {
+        if (playMode !== 'multi') return;
+        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+        let baseUrl = api.defaults.baseURL || (typeof window !== 'undefined' ? window.location.origin : '');
+        if (baseUrl.startsWith('/') && typeof window !== 'undefined') {
+            baseUrl = window.location.origin + baseUrl;
+        }
+        if (!baseUrl) return;
+
+        let client;
+        try {
+            client = createRoomRealtimeClient({
+                baseUrl,
+                path: '/ws',
+                token,
+                userId: myIdRef.current,
+            });
+        } catch {
+            return;
+        }
+        wsClientRef.current = client;
+
+        const showBanner = (type, text) => {
+            setFeedback({ type, text });
+            setTimeout(() => {
+                setFeedback((curr) => (curr && curr.text === text ? null : curr));
+            }, 1350);
+        };
+
+        client.on('connect', () => {
+            setWsConnected(true);
+            client.emit('join_room', { roomId: LOBBY_ROOM_ID, userId: myIdRef.current });
+            client.emit('send_message', {
+                roomId: LOBBY_ROOM_ID,
+                sqType: 'lobby_query',
+                from: myIdRef.current,
+            });
+            if (currentRoomRef.current?.code) {
+                client.emit('join_room', {
+                    roomId: `space_quiz_room_${currentRoomRef.current.code}`,
+                    userId: myIdRef.current,
+                });
+            }
+        });
+
+        client.on('disconnect', () => {
+            setWsConnected(false);
+        });
+
+        client.on('receive_message', (msg) => {
+            if (!msg || !msg.sqType) return;
+            const myId = myIdRef.current;
+
+            // 1. Lobby discovery messages
+            if (msg.roomId === LOBBY_ROOM_ID) {
+                if (msg.sqType === 'lobby_query') {
+                    const room = currentRoomRef.current;
+                    if (room && room.hostId === myId) {
+                        client.emit('send_message', {
+                            roomId: LOBBY_ROOM_ID,
+                            sqType: 'room_announce',
+                            from: myId,
+                            room,
+                        });
+                    }
+                    return;
+                }
+                if (msg.sqType === 'room_announce' && msg.room?.code) {
+                    if (msg.room.hostId === myId) return;
+                    setOpenRooms((prev) => {
+                        const now = Date.now();
+                        const filtered = prev.filter((r) => r.code !== msg.room.code && now - r.lastSeen < 14000);
+                        return [{ ...msg.room, lastSeen: now }, ...filtered];
+                    });
+                    return;
+                }
+                if (msg.sqType === 'room_remove' && msg.code) {
+                    setOpenRooms((prev) => prev.filter((r) => r.code !== msg.code));
+                    return;
+                }
+                return;
+            }
+
+            // 2. Room-specific messages
+            if (msg.from === myId) return;
+            const room = currentRoomRef.current;
+
+            if (msg.sqType === 'join_request' && room && room.hostId === myId) {
+                if (room.status !== 'waiting') {
+                    client.emit('send_message', {
+                        roomId: msg.roomId,
+                        sqType: 'join_rejected',
+                        targetId: msg.player?.id,
+                        reason: 'ห้องนี้เริ่มเกมไปแล้ว',
+                    });
+                    return;
+                }
+                const exists = room.players.some((p) => p.id === msg.player?.id);
+                if (!exists && room.players.length >= (room.maxPlayers || 4)) {
+                    client.emit('send_message', {
+                        roomId: msg.roomId,
+                        sqType: 'join_rejected',
+                        targetId: msg.player?.id,
+                        reason: 'ห้องเต็มแล้ว (4/4)',
+                    });
+                    return;
+                }
+                let nextPlayers = room.players;
+                if (!exists && msg.player?.id) {
+                    const usedColors = new Set(room.players.map((p) => p.colorIndex));
+                    const freeColor = [0, 1, 2, 3].find((c) => !usedColors.has(c)) ?? (room.players.length % 4);
+                    nextPlayers = [
+                        ...room.players,
+                        {
+                            id: msg.player.id,
+                            name: msg.player.name || 'นักบิน',
+                            isHost: false,
+                            isBot: false,
+                            colorIndex: freeColor,
+                        },
+                    ];
+                }
+                const updatedRoom = { ...room, players: nextPlayers };
+                setCurrentRoom(updatedRoom);
+                client.emit('send_message', {
+                    roomId: msg.roomId,
+                    sqType: 'room_state',
+                    from: myId,
+                    room: updatedRoom,
+                });
+                client.emit('send_message', {
+                    roomId: LOBBY_ROOM_ID,
+                    sqType: 'room_announce',
+                    from: myId,
+                    room: updatedRoom,
+                });
+                return;
+            }
+
+            if (msg.sqType === 'join_rejected' && msg.targetId === myId) {
+                if (pendingJoinTimeoutRef.current) {
+                    clearTimeout(pendingJoinTimeoutRef.current);
+                    pendingJoinTimeoutRef.current = null;
+                }
+                setJoinError(msg.reason || 'ไม่สามารถเข้าห้องได้');
+                return;
+            }
+
+            if (msg.sqType === 'room_state' && msg.room) {
+                if (pendingJoinTimeoutRef.current) {
+                    clearTimeout(pendingJoinTimeoutRef.current);
+                    pendingJoinTimeoutRef.current = null;
+                }
+                setJoinError('');
+                setCurrentRoom(msg.room);
+                if (phaseRef.current === 'lobby') {
+                    setPhase('room');
+                }
+                return;
+            }
+
+            if (msg.sqType === 'player_leave' && room && room.hostId === myId) {
+                const updatedRoom = {
+                    ...room,
+                    players: room.players.filter((p) => p.id !== msg.playerId),
+                };
+                setCurrentRoom(updatedRoom);
+                client.emit('send_message', {
+                    roomId: msg.roomId,
+                    sqType: 'room_state',
+                    from: myId,
+                    room: updatedRoom,
+                });
+                client.emit('send_message', {
+                    roomId: LOBBY_ROOM_ID,
+                    sqType: 'room_announce',
+                    from: myId,
+                    room: updatedRoom,
+                });
+                return;
+            }
+
+            if (msg.sqType === 'room_closed') {
+                gameRef.current.running = false;
+                setCurrentRoom(null);
+                setPhase('lobby');
+                setJoinError('หัวหน้าห้องปิดห้องแล้ว');
+                return;
+            }
+
+            if (msg.sqType === 'return_to_room' && msg.room) {
+                gameRef.current.running = false;
+                setCurrentRoom(msg.room);
+                setPhase('room');
+                return;
+            }
+
+            if (msg.sqType === 'game_start' && Array.isArray(msg.deck) && Array.isArray(msg.players)) {
+                setCurrentRoom((prev) => (prev ? { ...prev, status: 'playing', players: msg.players } : prev));
+                launchMultiplayerMatch(msg.deck, msg.players, false);
+                return;
+            }
+
+            // Live Gameplay Sync
+            const g = gameRef.current;
+            if (!g.running || g.mode !== 'multi') return;
+
+            if (msg.sqType === 'player_state' && msg.playerId) {
+                const ship = g.ships.find((s) => s.id === msg.playerId);
+                if (ship && ship.id !== myId) {
+                    ship.remoteTargetX = Math.max(36, Math.min(g.width - 36, (msg.xNorm ?? 0.5) * g.width));
+                    ship.remoteTargetY = Math.max(g.height * 0.52, Math.min(g.height - 46, (msg.yNorm ?? 0.85) * g.height));
+                    ship.remoteTargetTilt = msg.tilt || 0;
+                }
+                return;
+            }
+
+            if (msg.sqType === 'bots_state' && Array.isArray(msg.bots)) {
+                for (const b of msg.bots) {
+                    const ship = g.ships.find((s) => s.id === b.id && s.isBot);
+                    if (ship) {
+                        ship.remoteTargetX = Math.max(36, Math.min(g.width - 36, (b.xNorm ?? 0.5) * g.width));
+                        ship.remoteTargetY = Math.max(g.height * 0.52, Math.min(g.height - 46, (b.yNorm ?? 0.85) * g.height));
+                        ship.remoteTargetTilt = b.tilt || 0;
+                    }
+                }
+                return;
+            }
+
+            if (msg.sqType === 'player_fire' && msg.playerId) {
+                g.lasers.push({
+                    x: (msg.xNorm ?? 0.5) * g.width,
+                    y: (msg.yNorm ?? 0.8) * g.height,
+                    speed: 740,
+                    ownerId: msg.playerId,
+                    colorIndex: msg.colorIndex ?? 1,
+                    localAuthoritative: false,
+                });
+                playSfx('laser');
+                return;
+            }
+
+            if (msg.sqType === 'wrong_hit' && msg.playerId) {
+                const ship = g.ships.find((s) => s.id === msg.playerId);
+                if (ship) {
+                    ship.score = msg.score ?? Math.max(0, ship.score - 50);
+                    ship.combo = 0;
+                    ship.invulnTimer = 1.2;
+                    syncMultiScoresUI();
+                    showBanner('wrong', `${ship.name} ยิงผิด (-50)`);
+                    playSfx('wrong');
+                }
+                return;
+            }
+
+            if (msg.sqType === 'round_result' && msg.qIdx === g.qIdx && g.roundResolvedIdx !== g.qIdx) {
+                g.roundResolvedIdx = g.qIdx;
+                if (Array.isArray(msg.scores)) {
+                    for (const sc of msg.scores) {
+                        const ship = g.ships.find((s) => s.id === sc.id);
+                        if (ship) {
+                            ship.score = sc.score;
+                            ship.combo = sc.combo;
+                            ship.correctCount = sc.correctCount ?? ship.correctCount;
+                        }
+                    }
+                }
+                syncMultiScoresUI();
+                playSfx('correct');
+                spawnBurst(g.width * 0.5, g.height * 0.4, '#34d399', 26);
+                showBanner('correct', `${msg.winnerName} ยิงถูก! +${msg.points}${msg.combo > 1 ? ` (x${msg.combo})` : ''}`);
+                g.meteors = [];
+                g.roundCooldown = 0.85;
+                return;
+            }
+
+            if (msg.sqType === 'game_over' && Array.isArray(msg.standings)) {
+                for (const sc of msg.standings) {
+                    const ship = g.ships.find((s) => s.id === sc.id);
+                    if (ship) {
+                        ship.score = sc.score;
+                        ship.combo = sc.combo;
+                        ship.correctCount = sc.correctCount ?? ship.correctCount;
+                    }
+                }
+                finishGame(false);
+            }
+        });
+
+        // Periodic heartbeat for host room announcement & pruning stale rooms in lobby
+        const heartbeat = setInterval(() => {
+            const room = currentRoomRef.current;
+            if (room && room.hostId === myIdRef.current && client.connected) {
+                client.emit('send_message', {
+                    roomId: LOBBY_ROOM_ID,
+                    sqType: 'room_announce',
+                    from: myIdRef.current,
+                    room,
+                });
+            }
+            const now = Date.now();
+            setOpenRooms((prev) => prev.filter((r) => now - r.lastSeen < 14000));
+        }, 3500);
+
+        return () => {
+            clearInterval(heartbeat);
+            if (pendingJoinTimeoutRef.current) clearTimeout(pendingJoinTimeoutRef.current);
+            const room = currentRoomRef.current;
+            if (room && room.hostId === myIdRef.current && client.connected) {
+                client.emit('send_message', {
+                    roomId: LOBBY_ROOM_ID,
+                    sqType: 'room_remove',
+                    from: myIdRef.current,
+                    code: room.code,
+                });
+                client.emit('send_message', {
+                    roomId: `space_quiz_room_${room.code}`,
+                    sqType: 'room_closed',
+                    from: myIdRef.current,
+                });
+            }
+            client.disconnect();
+            wsClientRef.current = null;
+        };
+    }, [finishGame, launchMultiplayerMatch, playMode, playSfx, spawnBurst, syncMultiScoresUI]);
+
+    // Lobby & Room Action Handlers
+    const handleRefreshRooms = useCallback(() => {
+        emitLobbyMessage({ sqType: 'lobby_query' });
+    }, [emitLobbyMessage]);
+
+    const handleCreateRoom = useCallback(() => {
+        const code = String(Math.floor(1000 + Math.random() * 9000));
+        const hostName = nicknameRef.current.trim() || 'หัวหน้าห้อง';
+        const newRoom = {
+            code,
+            hostId: myIdRef.current,
+            hostName,
+            maxPlayers: 4,
+            questionCount: roomQuestionCount,
+            status: 'waiting',
+            players: [
+                {
+                    id: myIdRef.current,
+                    name: hostName,
+                    isHost: true,
+                    isBot: false,
+                    colorIndex: 0,
+                },
+            ],
+        };
+        setJoinError('');
+        setCurrentRoom(newRoom);
+        setPhase('room');
+        if (wsClientRef.current) {
+            wsClientRef.current.emit('join_room', {
+                roomId: `space_quiz_room_${code}`,
+                userId: myIdRef.current,
+            });
+            wsClientRef.current.emit('send_message', {
+                roomId: LOBBY_ROOM_ID,
+                sqType: 'room_announce',
+                from: myIdRef.current,
+                room: newRoom,
+            });
+        }
+    }, [roomQuestionCount]);
+
+    const handleJoinRoom = useCallback((codeRaw) => {
+        const code = String(codeRaw || '').trim().toUpperCase();
+        if (!code) return;
+        setJoinError('');
+        const client = wsClientRef.current;
+        if (!client || !client.connected) {
+            setJoinError('ยังเชื่อมต่อเซิร์ฟเวอร์ห้องไม่ได้ กรุณาลองใหม่หรือสร้างห้องเล่นกับบอท');
+            return;
+        }
+        const playerName = nicknameRef.current.trim() || 'นักบิน';
+        const roomChannel = `space_quiz_room_${code}`;
+        client.emit('join_room', { roomId: roomChannel, userId: myIdRef.current });
+        client.emit('send_message', {
+            roomId: roomChannel,
+            sqType: 'join_request',
+            from: myIdRef.current,
+            player: { id: myIdRef.current, name: playerName },
+        });
+        if (pendingJoinTimeoutRef.current) clearTimeout(pendingJoinTimeoutRef.current);
+        pendingJoinTimeoutRef.current = setTimeout(() => {
+            if (phaseRef.current === 'lobby') {
+                setJoinError(`ไม่พบห้องรหัส ${code} หรือหัวหน้าห้องปิดห้องไปแล้ว`);
+            }
+        }, 3000);
+    }, []);
+
+    const handleAddBot = useCallback(() => {
+        const room = currentRoomRef.current;
+        if (!room || room.hostId !== myIdRef.current) return;
+        if (room.players.length >= (room.maxPlayers || 4)) return;
+        const usedNames = new Set(room.players.map((p) => p.name));
+        const usedColors = new Set(room.players.map((p) => p.colorIndex));
+        const botName = BOT_NAMES.find((n) => !usedNames.has(n)) || `บอท #${room.players.length + 1}`;
+        const freeColor = [0, 1, 2, 3].find((c) => !usedColors.has(c)) ?? (room.players.length % 4);
+        const newBot = {
+            id: `bot_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            name: botName,
+            isHost: false,
+            isBot: true,
+            difficulty: botDifficulty,
+            colorIndex: freeColor,
+        };
+        const updatedRoom = { ...room, players: [...room.players, newBot] };
+        setCurrentRoom(updatedRoom);
+        emitRoomMessage({ sqType: 'room_state', room: updatedRoom });
+        emitLobbyMessage({ sqType: 'room_announce', room: updatedRoom });
+    }, [botDifficulty, emitLobbyMessage, emitRoomMessage]);
+
+    const handleRemoveBot = useCallback((botId) => {
+        const room = currentRoomRef.current;
+        if (!room || room.hostId !== myIdRef.current) return;
+        const updatedRoom = {
+            ...room,
+            players: room.players.filter((p) => p.id !== botId),
+        };
+        setCurrentRoom(updatedRoom);
+        emitRoomMessage({ sqType: 'room_state', room: updatedRoom });
+        emitLobbyMessage({ sqType: 'room_announce', room: updatedRoom });
+    }, [emitLobbyMessage, emitRoomMessage]);
+
+    const handleQuestionCountChange = useCallback((cnt) => {
+        setRoomQuestionCount(cnt);
+        const room = currentRoomRef.current;
+        if (room && room.hostId === myIdRef.current) {
+            const updatedRoom = { ...room, questionCount: cnt };
+            setCurrentRoom(updatedRoom);
+            emitRoomMessage({ sqType: 'room_state', room: updatedRoom });
+            emitLobbyMessage({ sqType: 'room_announce', room: updatedRoom });
+        }
+    }, [emitLobbyMessage, emitRoomMessage]);
+
+    const handleStartRoomGame = useCallback(() => {
+        const room = currentRoomRef.current;
+        if (!room || room.hostId !== myIdRef.current || room.players.length < 2) return;
+        const qCount = Math.min(room.questionCount || roomQuestionCount, questionPool.length);
+        const unseen = questionPool.filter((q) => !seenQuestionIdsRef.current.has(q.id));
+        const sourcePool = unseen.length >= qCount ? unseen : questionPool;
+        if (unseen.length < qCount) {
+            seenQuestionIdsRef.current.clear();
+            loadRandomQuestions();
+        }
+        const deck = shuffleArray(sourcePool).slice(0, qCount);
+        deck.forEach((q) => seenQuestionIdsRef.current.add(q.id));
+
+        const playingRoom = { ...room, status: 'playing' };
+        setCurrentRoom(playingRoom);
+        emitRoomMessage({
+            sqType: 'game_start',
+            deck,
+            players: playingRoom.players,
+        });
+        emitLobbyMessage({ sqType: 'room_announce', room: playingRoom });
+        launchMultiplayerMatch(deck, playingRoom.players, true);
+    }, [emitLobbyMessage, emitRoomMessage, launchMultiplayerMatch, loadRandomQuestions, questionPool, roomQuestionCount]);
+
+    const handleLeaveRoom = useCallback(() => {
+        const room = currentRoomRef.current;
+        if (room) {
+            if (room.hostId === myIdRef.current) {
+                emitRoomMessage({ sqType: 'room_closed' });
+                emitLobbyMessage({ sqType: 'room_remove', code: room.code });
+            } else {
+                emitRoomMessage({ sqType: 'player_leave', playerId: myIdRef.current });
+            }
+            wsClientRef.current?.emit('leave_room', {
+                roomId: `space_quiz_room_${room.code}`,
+                userId: myIdRef.current,
+            });
+        }
+        gameRef.current.running = false;
+        setCurrentRoom(null);
+        setPhase('lobby');
+    }, [emitLobbyMessage, emitRoomMessage]);
+
+    const handleReturnToRoom = useCallback(() => {
+        const room = currentRoomRef.current;
+        if (!room) {
+            setPhase('lobby');
+            return;
+        }
+        const waitingRoom = { ...room, status: 'waiting' };
+        setCurrentRoom(waitingRoom);
+        if (room.hostId === myIdRef.current) {
+            emitRoomMessage({ sqType: 'return_to_room', room: waitingRoom });
+            emitLobbyMessage({ sqType: 'room_announce', room: waitingRoom });
+        }
+        setPhase('room');
+    }, [emitLobbyMessage, emitRoomMessage]);
 
     // Keyboard controls
     useEffect(() => {
@@ -672,11 +1418,8 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             }
             keysRef.current[e.code] = true;
             if (!gameRef.current.running) return;
-            if (gameRef.current.mode === 'multi') {
-                if (e.code === 'Space' || e.code === 'KeyF' || e.code === 'KeyZ') fireLaser(1);
-                if (e.code === 'Enter' || e.code === 'ShiftRight' || e.code === 'Numpad0') fireLaser(2);
-            } else {
-                if (e.code === 'Space' || e.code === 'KeyZ' || e.code === 'Enter') fireLaser(1);
+            if (e.code === 'Space' || e.code === 'KeyZ' || e.code === 'Enter' || e.code === 'KeyF') {
+                fireLaser(1);
             }
         };
         const onKeyUp = (e) => {
@@ -713,6 +1456,12 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             g.height = h;
             g.playerX = Math.max(36, Math.min(w - 36, (g.playerX / prevW) * w));
             g.playerY = Math.max(h * 0.62, Math.min(h - 52, g.playerY || h - 62));
+            if (Array.isArray(g.ships)) {
+                for (const s of g.ships) {
+                    s.x = Math.max(36, Math.min(w - 36, (s.x / prevW) * w));
+                    s.y = Math.max(h * 0.56, Math.min(h - 50, s.y || h - 62));
+                }
+            }
         };
 
         resize();
@@ -752,61 +1501,172 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 }
             }
 
-            // Player 1 movement (WASD in multi, WASD+Arrows in solo, or Touch Drag P1)
-            let dx = 0;
-            let dy = 0;
             const k = keysRef.current;
-            if (k.KeyA || (g.mode === 'solo' && k.ArrowLeft)) dx -= 1;
-            if (k.KeyD || (g.mode === 'solo' && k.ArrowRight)) dx += 1;
-            if (k.KeyW || (g.mode === 'solo' && k.ArrowUp)) dy -= 1;
-            if (k.KeyS || (g.mode === 'solo' && k.ArrowDown)) dy += 1;
-
             const speed = 460;
-            if (dx !== 0 || dy !== 0) {
-                const len = Math.hypot(dx, dy);
-                g.playerX += (dx / len) * speed * dt;
-                g.playerY += (dy / len) * speed * dt;
-                g.playerTilt += ((dx / len) * 0.24 - g.playerTilt) * Math.min(1, dt * 14);
-            } else if (pointerDragRef.current.p1.pointerId !== null && pointerDragRef.current.p1.targetX !== null) {
-                const diffX = pointerDragRef.current.p1.targetX - g.playerX;
-                const diffY = pointerDragRef.current.p1.targetY - g.playerY;
-                g.playerX += diffX * Math.min(1, dt * 16);
-                g.playerY += diffY * Math.min(1, dt * 14);
-                const tiltTarget = Math.max(-0.26, Math.min(0.26, diffX * 0.008));
-                g.playerTilt += (tiltTarget - g.playerTilt) * Math.min(1, dt * 14);
-            } else {
-                g.playerTilt += (0 - g.playerTilt) * Math.min(1, dt * 12);
-            }
 
-            g.playerX = Math.max(36, Math.min(g.width - 36, g.playerX));
-            g.playerY = Math.max(g.height * 0.52, Math.min(g.height - 46, g.playerY));
+            if (g.mode === 'solo') {
+                // Solo Player movement (WASD + Arrows + Touch Drag)
+                let dx = 0;
+                let dy = 0;
+                if (k.KeyA || k.ArrowLeft) dx -= 1;
+                if (k.KeyD || k.ArrowRight) dx += 1;
+                if (k.KeyW || k.ArrowUp) dy -= 1;
+                if (k.KeyS || k.ArrowDown) dy += 1;
 
-            // Player 2 movement (Arrows or Touch Drag P2 in multi mode)
-            if (g.mode === 'multi') {
-                let dx2 = 0;
-                let dy2 = 0;
-                if (k.ArrowLeft) dx2 -= 1;
-                if (k.ArrowRight) dx2 += 1;
-                if (k.ArrowUp) dy2 -= 1;
-                if (k.ArrowDown) dy2 += 1;
-
-                if (dx2 !== 0 || dy2 !== 0) {
-                    const len2 = Math.hypot(dx2, dy2);
-                    g.p2X += (dx2 / len2) * speed * dt;
-                    g.p2Y += (dy2 / len2) * speed * dt;
-                    g.p2Tilt += ((dx2 / len2) * 0.24 - g.p2Tilt) * Math.min(1, dt * 14);
-                } else if (pointerDragRef.current.p2.pointerId !== null && pointerDragRef.current.p2.targetX !== null) {
-                    const diffX2 = pointerDragRef.current.p2.targetX - g.p2X;
-                    const diffY2 = pointerDragRef.current.p2.targetY - g.p2Y;
-                    g.p2X += diffX2 * Math.min(1, dt * 16);
-                    g.p2Y += diffY2 * Math.min(1, dt * 14);
-                    const tiltTarget2 = Math.max(-0.26, Math.min(0.26, diffX2 * 0.008));
-                    g.p2Tilt += (tiltTarget2 - g.p2Tilt) * Math.min(1, dt * 14);
+                if (dx !== 0 || dy !== 0) {
+                    const len = Math.hypot(dx, dy);
+                    g.playerX += (dx / len) * speed * dt;
+                    g.playerY += (dy / len) * speed * dt;
+                    g.playerTilt += ((dx / len) * 0.24 - g.playerTilt) * Math.min(1, dt * 14);
+                } else if (pointerDragRef.current.p1.pointerId !== null && pointerDragRef.current.p1.targetX !== null) {
+                    const diffX = pointerDragRef.current.p1.targetX - g.playerX;
+                    const diffY = pointerDragRef.current.p1.targetY - g.playerY;
+                    g.playerX += diffX * Math.min(1, dt * 16);
+                    g.playerY += diffY * Math.min(1, dt * 14);
+                    const tiltTarget = Math.max(-0.26, Math.min(0.26, diffX * 0.008));
+                    g.playerTilt += (tiltTarget - g.playerTilt) * Math.min(1, dt * 14);
                 } else {
-                    g.p2Tilt += (0 - g.p2Tilt) * Math.min(1, dt * 12);
+                    g.playerTilt += (0 - g.playerTilt) * Math.min(1, dt * 12);
                 }
-                g.p2X = Math.max(36, Math.min(g.width - 36, g.p2X));
-                g.p2Y = Math.max(g.height * 0.52, Math.min(g.height - 46, g.p2Y));
+
+                g.playerX = Math.max(36, Math.min(g.width - 36, g.playerX));
+                g.playerY = Math.max(g.height * 0.52, Math.min(g.height - 46, g.playerY));
+            } else {
+                // Multiplayer: Update all ships (My Ship, AI Bots on Host, Remote Ships)
+                const qNow = g.deck[g.qIdx];
+                for (const s of g.ships) {
+                    if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - dt);
+                    if (s.shootCooldown > 0) s.shootCooldown = Math.max(0, s.shootCooldown - dt);
+
+                    if (s.id === g.myId) {
+                        // Local human player controls (WASD + Arrows + Pointer Drag)
+                        let dx = 0;
+                        let dy = 0;
+                        if (k.KeyA || k.ArrowLeft) dx -= 1;
+                        if (k.KeyD || k.ArrowRight) dx += 1;
+                        if (k.KeyW || k.ArrowUp) dy -= 1;
+                        if (k.KeyS || k.ArrowDown) dy += 1;
+
+                        if (dx !== 0 || dy !== 0) {
+                            const len = Math.hypot(dx, dy);
+                            s.x += (dx / len) * speed * dt;
+                            s.y += (dy / len) * speed * dt;
+                            s.tilt += ((dx / len) * 0.24 - s.tilt) * Math.min(1, dt * 14);
+                        } else if (pointerDragRef.current.p1.pointerId !== null && pointerDragRef.current.p1.targetX !== null) {
+                            const diffX = pointerDragRef.current.p1.targetX - s.x;
+                            const diffY = pointerDragRef.current.p1.targetY - s.y;
+                            s.x += diffX * Math.min(1, dt * 16);
+                            s.y += diffY * Math.min(1, dt * 14);
+                            const tiltTarget = Math.max(-0.26, Math.min(0.26, diffX * 0.008));
+                            s.tilt += (tiltTarget - s.tilt) * Math.min(1, dt * 14);
+                        } else {
+                            s.tilt += (0 - s.tilt) * Math.min(1, dt * 12);
+                        }
+                        s.x = Math.max(36, Math.min(g.width - 36, s.x));
+                        s.y = Math.max(g.height * 0.56, Math.min(g.height - 46, s.y));
+
+                        if (ts - lastStateSyncRef.current > 85) {
+                            lastStateSyncRef.current = ts;
+                            emitRoomMessage({
+                                sqType: 'player_state',
+                                playerId: s.id,
+                                xNorm: s.x / Math.max(1, g.width),
+                                yNorm: s.y / Math.max(1, g.height),
+                                tilt: s.tilt,
+                            });
+                        }
+                    } else if (s.isBot && g.isHost) {
+                        // AI Bot Controller (authoritative on Host)
+                        const prof = BOT_PROFILES[s.difficulty] || BOT_PROFILES.normal;
+                        const targetY = g.height - 62;
+                        s.y += (targetY - s.y) * Math.min(1, dt * 6);
+
+                        if (g.roundCooldown > 0 || s.botThinkTimer > 0) {
+                            if (g.roundCooldown <= 0) {
+                                s.botThinkTimer = Math.max(0, s.botThinkTimer - dt);
+                            }
+                            const diff = s.botPatrolX - s.x;
+                            if (Math.abs(diff) < 24) {
+                                s.botPatrolX = Math.max(52, Math.min(g.width - 52, g.width * (0.12 + Math.random() * 0.76)));
+                            } else {
+                                const dir = Math.sign(diff);
+                                s.x += dir * (prof.speed * 0.5) * dt;
+                                s.tilt += (dir * 0.16 - s.tilt) * Math.min(1, dt * 10);
+                            }
+                        } else if (qNow) {
+                            // Seek matching meteor (correct or decoy depending on botWillBeCorrect)
+                            const visibleMeteors = g.meteors.filter((m) => m.y > 12 && m.y < g.height - 95);
+                            const candidates = visibleMeteors.filter((m) =>
+                                s.botWillBeCorrect
+                                    ? m.choiceKey === qNow.correct_answer
+                                    : m.choiceKey !== qNow.correct_answer
+                            );
+                            const target = candidates.sort((a, b) => Math.abs(a.x - s.x) - Math.abs(b.x - s.x))[0];
+                            if (target) {
+                                const diff = target.x - s.x;
+                                if (Math.abs(diff) > 16) {
+                                    const dir = Math.sign(diff);
+                                    const step = Math.min(Math.abs(diff), prof.speed * dt);
+                                    s.x += dir * step;
+                                    s.tilt += (dir * 0.22 - s.tilt) * Math.min(1, dt * 12);
+                                } else {
+                                    s.tilt += (0 - s.tilt) * Math.min(1, dt * 12);
+                                    if (s.shootCooldown <= 0) {
+                                        s.shootCooldown = 0.55;
+                                        g.lasers.push({
+                                            x: s.x,
+                                            y: s.y - 34,
+                                            speed: 740,
+                                            ownerId: s.id,
+                                            colorIndex: s.colorIndex,
+                                            localAuthoritative: true,
+                                        });
+                                        emitRoomMessage({
+                                            sqType: 'player_fire',
+                                            playerId: s.id,
+                                            xNorm: s.x / Math.max(1, g.width),
+                                            yNorm: (s.y - 34) / Math.max(1, g.height),
+                                            colorIndex: s.colorIndex,
+                                        });
+                                        playSfx('laser');
+                                        // Brief re-think delay in case meteor moved or was wrong
+                                        s.botThinkTimer = 1.1 + Math.random() * 1.4;
+                                        s.botWillBeCorrect = Math.random() < prof.accuracy;
+                                    }
+                                }
+                            } else {
+                                s.tilt += (0 - s.tilt) * Math.min(1, dt * 10);
+                            }
+                        }
+                        s.x = Math.max(36, Math.min(g.width - 36, s.x));
+                    } else {
+                        // Remote human player or bot on guest client -> smooth interpolation
+                        if (s.remoteTargetX !== null) {
+                            s.x += (s.remoteTargetX - s.x) * Math.min(1, dt * 14);
+                        }
+                        if (s.remoteTargetY !== null) {
+                            s.y += (s.remoteTargetY - s.y) * Math.min(1, dt * 14);
+                        }
+                        s.tilt += ((s.remoteTargetTilt || 0) - s.tilt) * Math.min(1, dt * 12);
+                    }
+                }
+
+                // Host broadcasts bot positions compactly at ~10Hz
+                if (g.isHost && ts - lastBotSyncRef.current > 100) {
+                    const bots = g.ships.filter((s) => s.isBot);
+                    if (bots.length > 0) {
+                        lastBotSyncRef.current = ts;
+                        emitRoomMessage({
+                            sqType: 'bots_state',
+                            bots: bots.map((b) => ({
+                                id: b.id,
+                                xNorm: b.x / Math.max(1, g.width),
+                                yNorm: b.y / Math.max(1, g.height),
+                                tilt: b.tilt,
+                            })),
+                        });
+                    }
+                }
             }
 
             // Round transition pause
@@ -858,62 +1718,103 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                         const l = g.lasers[j];
                         if (Math.hypot(l.x - m.x, l.y - m.y) < m.radius + 14) {
                             g.lasers.splice(j, 1);
-                            g.answeredCount += 1;
                             const isCorrect = q && m.choiceKey === q.correct_answer;
 
-                            if (isCorrect) {
-                                const owner = l.owner || 1;
-                                g.correctCount += 1;
-                                if (g.mode === 'multi' && owner === 2) {
-                                    g.p2Combo += 1;
-                                    g.maxCombo = Math.max(g.maxCombo, g.p2Combo);
-                                    const pts = 100 + (g.p2Combo - 1) * 25;
-                                    g.p2Score += pts;
-                                    setP2Score(g.p2Score);
-                                    triggerFeedback('correct', `P2 ยิงถูก! +${pts}${g.p2Combo > 1 ? ` (x${g.p2Combo})` : ''}`);
-                                } else {
-                                    g.combo += 1;
-                                    g.maxCombo = Math.max(g.maxCombo, g.combo);
-                                    const pts = 100 + (g.combo - 1) * 25;
-                                    g.score += pts;
-                                    setScore(g.score);
-                                    setCombo(g.combo);
+                            if (g.mode === 'multi') {
+                                // Non-authoritative remote laser: visual spark only (owner broadcasts official result)
+                                if (!l.localAuthoritative) {
+                                    spawnBurst(m.x, m.y, isCorrect ? '#34d399' : '#fb7185', 10);
+                                    break;
+                                }
+                                const shooter = g.ships.find((s) => s.id === l.ownerId);
+                                if (!shooter) break;
+
+                                if (isCorrect) {
+                                    if (g.roundResolvedIdx === g.qIdx) break;
+                                    g.roundResolvedIdx = g.qIdx;
+                                    g.answeredCount += 1;
+                                    if (shooter.id === g.myId) g.correctCount += 1;
+                                    shooter.combo += 1;
+                                    shooter.correctCount = (shooter.correctCount || 0) + 1;
+                                    g.maxCombo = Math.max(g.maxCombo, shooter.combo);
+                                    const pts = 100 + (shooter.combo - 1) * 25;
+                                    shooter.score += pts;
+                                    syncMultiScoresUI();
+                                    emitRoomMessage({
+                                        sqType: 'round_result',
+                                        qIdx: g.qIdx,
+                                        winnerId: shooter.id,
+                                        winnerName: shooter.name,
+                                        points: pts,
+                                        combo: shooter.combo,
+                                        scores: g.ships.map((s) => ({
+                                            id: s.id,
+                                            score: s.score,
+                                            combo: s.combo,
+                                            correctCount: s.correctCount || 0,
+                                        })),
+                                    });
                                     triggerFeedback(
                                         'correct',
-                                        `${g.mode === 'multi' ? 'P1 ยิงถูก!' : 'ถูกต้อง!'} +${pts}${g.combo > 1 ? ` (คอมโบ x${g.combo})` : ''}`
+                                        `${shooter.name} ยิงถูก! +${pts}${shooter.combo > 1 ? ` (x${shooter.combo})` : ''}`
                                     );
+                                    playSfx('correct');
+                                    spawnBurst(m.x, m.y, '#34d399', 26);
+                                    g.meteors = [];
+                                    g.roundCooldown = 0.85;
+                                    roundResolved = true;
+                                } else {
+                                    // Wrong hit in multiplayer: penalize shooter & destroy that wrong meteor only
+                                    shooter.combo = 0;
+                                    shooter.score = Math.max(0, shooter.score - 50);
+                                    shooter.invulnTimer = 1.2;
+                                    syncMultiScoresUI();
+                                    emitRoomMessage({
+                                        sqType: 'wrong_hit',
+                                        playerId: shooter.id,
+                                        score: shooter.score,
+                                    });
+                                    if (shooter.id === g.myId && q) {
+                                        g.answeredCount += 1;
+                                        g.mistakes.push({ ...q, picked: m.choiceKey, reason: 'wrong' });
+                                    }
+                                    triggerFeedback('wrong', `${shooter.name} ยิงผิด (-50)`);
+                                    playSfx('wrong');
+                                    spawnBurst(m.x, m.y, '#fb7185', 18);
+                                    g.meteors.splice(i, 1);
                                 }
+                                break;
+                            }
+
+                            // Solo Mode collision
+                            g.answeredCount += 1;
+                            if (isCorrect) {
+                                g.correctCount += 1;
+                                g.combo += 1;
+                                g.maxCombo = Math.max(g.maxCombo, g.combo);
+                                const pts = 100 + (g.combo - 1) * 25;
+                                g.score += pts;
+                                setScore(g.score);
+                                setCombo(g.combo);
+                                triggerFeedback(
+                                    'correct',
+                                    `ถูกต้อง! +${pts}${g.combo > 1 ? ` (คอมโบ x${g.combo})` : ''}`
+                                );
                                 playSfx('correct');
                                 spawnBurst(m.x, m.y, '#34d399', 26);
                                 g.meteors = [];
                                 g.roundCooldown = 0.65;
                                 roundResolved = true;
                             } else {
-                                const owner = l.owner || 1;
                                 const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer);
                                 const correctText = q?.choices?.[q?.correct_answer] || correctMeta?.label || '';
                                 const shortCorrect = correctText.length > 26 ? `${correctText.slice(0, 25)}...` : correctText;
-                                if (g.mode === 'multi') {
-                                    if (owner === 2) {
-                                        g.p2Combo = 0;
-                                        g.p2Score = Math.max(0, g.p2Score - 50);
-                                        g.p2InvulnTimer = 1.2;
-                                        setP2Score(g.p2Score);
-                                    } else {
-                                        g.combo = 0;
-                                        g.score = Math.max(0, g.score - 50);
-                                        g.invulnTimer = 1.2;
-                                        setScore(g.score);
-                                    }
-                                    triggerFeedback('wrong', `P${owner} ยิงผิด (-50)! เฉลย: ${shortCorrect}`);
-                                } else {
-                                    g.combo = 0;
-                                    g.lives -= 1;
-                                    g.invulnTimer = 1.4;
-                                    setCombo(0);
-                                    setLives(g.lives);
-                                    triggerFeedback('wrong', `ผิด! เฉลย: ${shortCorrect}`);
-                                }
+                                g.combo = 0;
+                                g.lives -= 1;
+                                g.invulnTimer = 1.4;
+                                setCombo(0);
+                                setLives(g.lives);
+                                triggerFeedback('wrong', `ผิด! เฉลย: ${shortCorrect}`);
                                 playSfx('wrong');
                                 spawnBurst(m.x, m.y, '#fb7185', 22);
                                 if (q) {
@@ -936,11 +1837,16 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 // Check question timeout
                 if (!roundResolved && g.questionTimer <= 0) {
                     g.answeredCount += 1;
-                    g.combo = 0;
-                    g.lives -= 1;
-                    g.invulnTimer = 1.2;
-                    setCombo(0);
-                    setLives(g.lives);
+                    if (g.mode === 'solo') {
+                        g.combo = 0;
+                        g.lives -= 1;
+                        g.invulnTimer = 1.2;
+                        setCombo(0);
+                        setLives(g.lives);
+                    } else {
+                        for (const s of g.ships) s.combo = 0;
+                        syncMultiScoresUI();
+                    }
                     playSfx('wrong');
                     const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer);
                     if (q) {
@@ -1011,14 +1917,28 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
 
             // 3. Lasers
             for (const l of g.lasers) {
-                const lImg = l.owner === 2 ? imgs.laser2 : imgs.laser;
-                if (lImg?.complete && lImg.naturalWidth > 0) {
-                    const lw = lImg.naturalWidth * 0.85;
-                    const lh = lImg.naturalHeight * 0.85;
-                    ctx.drawImage(lImg, l.x - lw / 2, l.y - lh / 2, lw, lh);
+                if (g.mode === 'multi' && typeof l.colorIndex === 'number') {
+                    const c = PLAYER_COLORS[l.colorIndex % PLAYER_COLORS.length] || PLAYER_COLORS[0];
+                    ctx.save();
+                    ctx.shadowColor = c.hex;
+                    ctx.shadowBlur = 10;
+                    ctx.fillStyle = c.hex;
+                    drawRoundedRect(ctx, l.x - 3.5, l.y - 16, 7, 30, 3.5);
+                    ctx.fill();
+                    ctx.fillStyle = '#ffffff';
+                    drawRoundedRect(ctx, l.x - 1.5, l.y - 12, 3, 22, 1.5);
+                    ctx.fill();
+                    ctx.restore();
                 } else {
-                    ctx.fillStyle = l.owner === 2 ? '#fb7185' : '#38bdf8';
-                    ctx.fillRect(l.x - 3, l.y - 14, 6, 28);
+                    const lImg = l.owner === 2 ? imgs.laser2 : imgs.laser;
+                    if (lImg?.complete && lImg.naturalWidth > 0) {
+                        const lw = lImg.naturalWidth * 0.85;
+                        const lh = lImg.naturalHeight * 0.85;
+                        ctx.drawImage(lImg, l.x - lw / 2, l.y - lh / 2, lw, lh);
+                    } else {
+                        ctx.fillStyle = l.owner === 2 ? '#fb7185' : '#38bdf8';
+                        ctx.fillRect(l.x - 3, l.y - 14, 6, 28);
+                    }
                 }
             }
 
@@ -1095,60 +2015,25 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 ctx.restore();
             }
 
-            // 6. Player Ship + Engine Thruster + Shield
-            ctx.save();
-            ctx.translate(g.playerX, g.playerY);
-            ctx.rotate(g.playerTilt);
-
+            // 6. Player Ship(s) + Engine Thruster + Shield
             const fireImg = Math.floor(g.time * 16) % 2 === 0 ? imgs.fire1 : imgs.fire2;
-            if (fireImg?.complete && fireImg.naturalWidth > 0) {
-                ctx.drawImage(fireImg, -9, 22, 18, 28);
-            }
 
-            if (g.invulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
-                ctx.globalAlpha = 0.55;
-            }
-            if (imgs.ship?.complete && imgs.ship.naturalWidth > 0) {
-                ctx.drawImage(imgs.ship, -32, -26, 64, 50);
-            } else {
-                ctx.fillStyle = '#38bdf8';
-                ctx.beginPath();
-                ctx.moveTo(0, -24);
-                ctx.lineTo(24, 20);
-                ctx.lineTo(-24, 20);
-                ctx.closePath();
-                ctx.fill();
-            }
-
-            if (g.invulnTimer > 0 && imgs.shield?.complete && imgs.shield.naturalWidth > 0) {
-                ctx.globalAlpha = 0.55;
-                ctx.drawImage(imgs.shield, -44, -40, 88, 80);
-            }
-            ctx.restore();
-
-            if (g.mode === 'multi') {
-                // P1 Tag
+            if (g.mode === 'solo') {
                 ctx.save();
-                ctx.fillStyle = '#38bdf8';
-                ctx.font = '800 12px "Noto Sans Thai", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('P1', g.playerX, g.playerY + 42);
-                ctx.restore();
+                ctx.translate(g.playerX, g.playerY);
+                ctx.rotate(g.playerTilt);
 
-                // Player 2 Ship (Red)
-                ctx.save();
-                ctx.translate(g.p2X, g.p2Y);
-                ctx.rotate(g.p2Tilt);
                 if (fireImg?.complete && fireImg.naturalWidth > 0) {
                     ctx.drawImage(fireImg, -9, 22, 18, 28);
                 }
-                if (g.p2InvulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
+
+                if (g.invulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
                     ctx.globalAlpha = 0.55;
                 }
-                if (imgs.ship2?.complete && imgs.ship2.naturalWidth > 0) {
-                    ctx.drawImage(imgs.ship2, -32, -26, 64, 50);
+                if (imgs.ship?.complete && imgs.ship.naturalWidth > 0) {
+                    ctx.drawImage(imgs.ship, -32, -26, 64, 50);
                 } else {
-                    ctx.fillStyle = '#fb7185';
+                    ctx.fillStyle = '#38bdf8';
                     ctx.beginPath();
                     ctx.moveTo(0, -24);
                     ctx.lineTo(24, 20);
@@ -1156,14 +2041,70 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                     ctx.closePath();
                     ctx.fill();
                 }
-                ctx.restore();
 
-                ctx.save();
-                ctx.fillStyle = '#fb7185';
-                ctx.font = '800 12px "Noto Sans Thai", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('P2', g.p2X, g.p2Y + 42);
+                if (g.invulnTimer > 0 && imgs.shield?.complete && imgs.shield.naturalWidth > 0) {
+                    ctx.globalAlpha = 0.55;
+                    ctx.drawImage(imgs.shield, -44, -40, 88, 80);
+                }
                 ctx.restore();
+            } else {
+                // Draw all multiplayer ships (Humans + Bots)
+                for (const s of g.ships) {
+                    const c = PLAYER_COLORS[s.colorIndex % PLAYER_COLORS.length] || PLAYER_COLORS[0];
+                    const isMe = s.id === g.myId;
+                    const shipImg = c.ship === 'ship2' ? imgs.ship2 : imgs.ship;
+
+                    // Subtle colored halo under each ship (brighter for your own ship)
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, isMe ? 36 : 30, 0, Math.PI * 2);
+                    ctx.fillStyle = `${c.hex}${isMe ? '2b' : '18'}`;
+                    ctx.fill();
+                    ctx.lineWidth = isMe ? 2.5 : 1.5;
+                    ctx.strokeStyle = c.hex;
+                    ctx.stroke();
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.translate(s.x, s.y);
+                    ctx.rotate(s.tilt);
+
+                    if (fireImg?.complete && fireImg.naturalWidth > 0) {
+                        ctx.drawImage(fireImg, -8, 20, 16, 25);
+                    }
+                    if (s.invulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
+                        ctx.globalAlpha = 0.5;
+                    }
+                    if (shipImg?.complete && shipImg.naturalWidth > 0) {
+                        ctx.drawImage(shipImg, -29, -24, 58, 46);
+                    } else {
+                        ctx.fillStyle = c.hex;
+                        ctx.beginPath();
+                        ctx.moveTo(0, -22);
+                        ctx.lineTo(22, 18);
+                        ctx.lineTo(-22, 18);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                    ctx.restore();
+
+                    // Name & Score pill tag beneath ship
+                    const tagText = `${s.isBot ? '🤖 ' : ''}${s.name.length > 10 ? `${s.name.slice(0, 9)}…` : s.name}${isMe ? ' (คุณ)' : ''}`;
+                    ctx.save();
+                    ctx.font = '800 11px "Noto Sans Thai", sans-serif';
+                    const tw = ctx.measureText(tagText).width + 14;
+                    drawRoundedRect(ctx, s.x - tw / 2, s.y + 30, tw, 18, 9);
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+                    ctx.fill();
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeStyle = c.hex;
+                    ctx.stroke();
+                    ctx.fillStyle = isMe ? '#ffffff' : c.hex;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(tagText, s.x, s.y + 39);
+                    ctx.restore();
+                }
             }
 
             rafId = requestAnimationFrame(tick);
@@ -1174,18 +2115,17 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             cancelAnimationFrame(rafId);
             ro.disconnect();
         };
-    }, [phase, advanceQuestion, makeMeteor, playSfx, spawnBurst]);
+    }, [phase, advanceQuestion, emitRoomMessage, makeMeteor, playSfx, spawnBurst, syncMultiScoresUI]);
 
-    // Touch / Pointer Drag Handlers on Canvas (supports multi-touch for 2P!)
+    // Touch / Pointer Drag Handlers on Canvas
     const handlePointerDown = (e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
         const targetY = e.pointerType === 'touch' ? y - 48 : y;
-        const slot = gameRef.current.mode === 'multi' && x >= rect.width * 0.5 ? 'p2' : 'p1';
-        pointerDragRef.current[slot] = { pointerId: e.pointerId, targetX: x, targetY };
+        pointerDragRef.current.p1 = { pointerId: e.pointerId, targetX: x, targetY };
         if (e.pointerType === 'mouse') {
-            fireLaser(slot === 'p2' ? 2 : 1);
+            fireLaser(1);
         }
         e.currentTarget.setPointerCapture?.(e.pointerId);
     };
@@ -1199,18 +2139,11 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             pointerDragRef.current.p1.targetX = x;
             pointerDragRef.current.p1.targetY = targetY;
         }
-        if (pointerDragRef.current.p2.pointerId === e.pointerId) {
-            pointerDragRef.current.p2.targetX = x;
-            pointerDragRef.current.p2.targetY = targetY;
-        }
     };
 
     const handlePointerUp = (e) => {
         if (pointerDragRef.current.p1.pointerId === e.pointerId) {
             pointerDragRef.current.p1.pointerId = null;
-        }
-        if (pointerDragRef.current.p2.pointerId === e.pointerId) {
-            pointerDragRef.current.p2.pointerId = null;
         }
     };
 
@@ -1265,14 +2198,22 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                         </>
                     )}
                     {phase === 'playing' && playMode === 'multi' && (
-                        <div className="flex items-center gap-2">
-                            <div className="bg-sky-500/20 border border-sky-400/50 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-black text-sky-300">
-                                P1: {score}
-                            </div>
-                            <span className="text-xs text-slate-400 font-black">VS</span>
-                            <div className="bg-rose-500/20 border border-rose-400/50 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-black text-rose-300">
-                                P2: {p2Score}
-                            </div>
+                        <div className="flex items-center gap-1.5 overflow-x-auto max-w-[60vw] sm:max-w-none">
+                            {multiScores.map((p, idx) => {
+                                const c = PLAYER_COLORS[p.colorIndex % PLAYER_COLORS.length] || PLAYER_COLORS[0];
+                                return (
+                                    <div
+                                        key={p.id}
+                                        className={`flex items-center gap-1.5 rounded-xl px-2 py-1 text-[11px] sm:text-xs font-black border shrink-0 ${c.bg} ${c.border} ${c.text}`}
+                                    >
+                                        {idx === 0 && p.score > 0 && <Crown className="w-3 h-3 text-amber-300 shrink-0" />}
+                                        <span className="max-w-[70px] truncate">
+                                            {p.isBot ? '🤖 ' : ''}{p.name}
+                                        </span>
+                                        <span className="text-white">{p.score}</span>
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
                     <button
@@ -1286,7 +2227,34 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 </div>
             </header>
 
-            {/* ── MENU SCREEN ── */}
+            {/* ── MULTIPLAYER LOBBY & WAITING ROOM ── */}
+            {(phase === 'lobby' || phase === 'room') && (
+                <SpaceQuizLobby
+                    phase={phase}
+                    wsConnected={wsConnected}
+                    myId={myIdRef.current}
+                    nickname={nickname}
+                    onNicknameChange={setNickname}
+                    openRooms={openRooms}
+                    onRefreshRooms={handleRefreshRooms}
+                    onCreateRoom={handleCreateRoom}
+                    onJoinRoom={handleJoinRoom}
+                    currentRoom={currentRoom}
+                    isHost={isHost}
+                    botDifficulty={botDifficulty}
+                    onBotDifficultyChange={setBotDifficulty}
+                    questionCount={roomQuestionCount}
+                    onQuestionCountChange={handleQuestionCountChange}
+                    onAddBot={handleAddBot}
+                    onRemoveBot={handleRemoveBot}
+                    onStartRoomGame={handleStartRoomGame}
+                    onLeaveRoom={handleLeaveRoom}
+                    loadingQuestions={loadingQuestions}
+                    joinError={joinError}
+                />
+            )}
+
+            {/* ── MENU SCREEN (SOLO) ── */}
             {phase === 'menu' && (
                 <main className="flex-1 flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.28),_transparent_65%)]">
                     <div className="w-full max-w-lg bg-slate-900/90 backdrop-blur-xl border border-white/15 rounded-3xl p-6 sm:p-8 shadow-2xl text-center">
@@ -1451,40 +2419,24 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             </div>
                         )}
 
-                        {/* Touch-friendly FIRE Button(s) */}
-                        {playMode === 'multi' && (
-                            <button
-                                type="button"
-                                onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    fireLaser(1);
-                                }}
-                                className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 z-20 w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 active:scale-90 border-4 border-white/40 shadow-[0_0_28px_rgba(56,189,248,0.65)] flex flex-col items-center justify-center text-white font-black transition-transform cursor-pointer touch-manipulation"
-                                aria-label="ยิงเลเซอร์ ผู้เล่น 1"
-                            >
-                                <Crosshair className="w-6 h-6" />
-                                <span className="text-[11px] leading-none mt-0.5">ยิง P1</span>
-                            </button>
-                        )}
+                        {/* Touch-friendly FIRE Button */}
                         <button
                             type="button"
                             onPointerDown={(e) => {
                                 e.stopPropagation();
-                                fireLaser(playMode === 'multi' ? 2 : 1);
+                                fireLaser(1);
                             }}
                             className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 z-20 w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-500 to-orange-500 active:scale-90 border-4 border-white/40 shadow-[0_0_28px_rgba(244,63,94,0.65)] flex flex-col items-center justify-center text-white font-black transition-transform cursor-pointer touch-manipulation"
-                            aria-label={playMode === 'multi' ? 'ยิงเลเซอร์ ผู้เล่น 2' : 'ยิงเลเซอร์'}
+                            aria-label="ยิงเลเซอร์"
                         >
                             <Crosshair className="w-7 h-7" />
-                            <span className="text-[11px] leading-none mt-0.5">{playMode === 'multi' ? 'ยิง P2' : 'ยิง!'}</span>
+                            <span className="text-[11px] leading-none mt-0.5">ยิง!</span>
                         </button>
 
                         {/* Subtle touch hint */}
-                        {playMode === 'solo' && (
-                            <div className="pointer-events-none absolute bottom-3 left-3 text-[11px] text-white/55 bg-black/35 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                ลากนิ้ว / WASD เพื่อเลื่อน • กดยิง หรือ Space
-                            </div>
-                        )}
+                        <div className="pointer-events-none absolute bottom-3 left-3 text-[11px] text-white/55 bg-black/35 backdrop-blur-sm px-2.5 py-1 rounded-lg">
+                            ลากนิ้ว / WASD / ลูกศร เพื่อเลื่อน • กดยิง หรือ Space
+                        </div>
                     </div>
                 </main>
             )}
@@ -1499,11 +2451,9 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             </div>
                             <h2 className="text-2xl sm:text-3xl font-black text-white">
                                 {playMode === 'multi'
-                                    ? score > p2Score
-                                        ? 'ผู้เล่น 1 (สีฟ้า) ชนะ!'
-                                        : p2Score > score
-                                            ? 'ผู้เล่น 2 (สีแดง) ชนะ!'
-                                            : 'เสมอกันสุดมันส์!'
+                                    ? multiScores.length > 0
+                                        ? `${multiScores[0].name} ชนะเลิศ!`
+                                        : 'จบการแข่งขัน!'
                                     : lives > 0
                                         ? 'จบภารกิจสำเร็จ!'
                                         : 'จบเกม!'}
@@ -1524,15 +2474,50 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                         </div>
 
                         {playMode === 'multi' ? (
-                            <div className="grid grid-cols-2 gap-3 mb-6">
-                                <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 text-center">
-                                    <div className="text-xs font-bold text-sky-300">ผู้เล่น 1 (สีฟ้า)</div>
-                                    <div className="text-2xl sm:text-3xl font-black text-white">{score}</div>
-                                </div>
-                                <div className="bg-rose-500/15 border border-rose-400/40 rounded-2xl p-4 text-center">
-                                    <div className="text-xs font-bold text-rose-300">ผู้เล่น 2 (สีแดง)</div>
-                                    <div className="text-2xl sm:text-3xl font-black text-white">{p2Score}</div>
-                                </div>
+                            <div className="space-y-2.5 mb-6">
+                                {multiScores.map((p, idx) => {
+                                    const c = PLAYER_COLORS[p.colorIndex % PLAYER_COLORS.length] || PLAYER_COLORS[0];
+                                    const isMe = p.id === myIdRef.current;
+                                    return (
+                                        <div
+                                            key={p.id}
+                                            className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 border ${
+                                                idx === 0
+                                                    ? 'bg-amber-400/15 border-amber-300/50'
+                                                    : `${c.bg} ${c.border}`
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <div
+                                                    className={`w-8 h-8 rounded-xl font-black text-sm flex items-center justify-center shrink-0 ${
+                                                        idx === 0
+                                                            ? 'bg-amber-400 text-slate-950'
+                                                            : 'bg-white/15 text-white'
+                                                    }`}
+                                                >
+                                                    {idx === 0 ? <Crown className="w-4 h-4" /> : idx + 1}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-1.5 font-black text-sm sm:text-base text-white truncate">
+                                                        {p.isBot && <Bot className="w-4 h-4 text-fuchsia-300 shrink-0" />}
+                                                        <span className="truncate">{p.name}</span>
+                                                        {isMe && (
+                                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/20 text-white shrink-0">
+                                                                คุณ
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-xs text-slate-300">
+                                                        ตอบถูก {p.correctCount || 0} ข้อ
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="text-xl sm:text-2xl font-black text-amber-300 shrink-0">
+                                                {p.score} <span className="text-xs text-white/60">pts</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         ) : (
                             <div className="grid grid-cols-3 gap-3 mb-6">
@@ -1602,14 +2587,25 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                         )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <button
-                                type="button"
-                                onClick={startGame}
-                                className="py-3 px-5 rounded-2xl font-black text-white bg-gradient-to-r from-sky-500 to-indigo-600 hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                <RotateCcw className="w-4 h-4" />
-                                <span>เล่นอีกครั้ง</span>
-                            </button>
+                            {playMode === 'multi' ? (
+                                <button
+                                    type="button"
+                                    onClick={handleReturnToRoom}
+                                    className="py-3 px-5 rounded-2xl font-black text-white bg-gradient-to-r from-sky-500 to-indigo-600 hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    <RotateCcw className="w-4 h-4" />
+                                    <span>กลับห้องรอ (เล่นรอบใหม่)</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={startGame}
+                                    className="py-3 px-5 rounded-2xl font-black text-white bg-gradient-to-r from-sky-500 to-indigo-600 hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    <RotateCcw className="w-4 h-4" />
+                                    <span>เล่นอีกครั้ง</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={handleExit}
