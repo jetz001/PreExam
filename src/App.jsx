@@ -81,6 +81,7 @@ import BusinessWallet from './views/business/BusinessWallet';
 import AdsManager from './views/admin/AdsManager';
 import SafetyInterstitial from './views/SafetyInterstitial';
 import FloatingHelpWidget from './components/support/FloatingHelpWidget';
+import ThemeMusicPlayer from './components/common/ThemeMusicPlayer';
 import PrivacyBanner from './components/common/PrivacyBanner';
 
 
@@ -212,6 +213,7 @@ function App() {
       </Routes>
       <Toaster />
       <FloatingHelpWidget />
+      <ThemeMusicPlayer />
       {/* <PrivacyBanner /> - Temporarily disabled per user request (Clarity Feedback) */}
     </>
 
