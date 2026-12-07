@@ -186,7 +186,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
     }, [navigate, onExit]);
 
     // UI State
-    const [playMode, setPlayMode] = useState(initialPlayMode === 'multi' ? 'multi' : 'solo'); // 'solo' | 'multi'
+    const playMode = initialPlayMode === 'multi' ? 'multi' : 'solo';
     const [phase, setPhase] = useState('menu'); // 'menu' | 'playing' | 'gameover'
     const [loadingQuestions, setLoadingQuestions] = useState(true);
     const [questionSource, setQuestionSource] = useState('demo'); // 'api' | 'demo'
@@ -1191,34 +1191,6 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             <strong className="text-amber-300">ค</strong>{' '}
                             <strong className="text-rose-300">ง</strong> ที่ถูกต้องก่อนตกถึงพื้น!
                         </p>
-
-                        {/* Mode Toggle: Solo vs Multiplayer 2P */}
-                        <div className="grid grid-cols-2 gap-2.5 mb-4">
-                            <button
-                                type="button"
-                                onClick={() => setPlayMode('solo')}
-                                className={`py-2.5 px-3 rounded-2xl font-black text-sm border transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                                    playMode === 'solo'
-                                        ? 'bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.25)]'
-                                        : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
-                                }`}
-                            >
-                                <User className="w-4 h-4" />
-                                <span>เล่นคนเดียว</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setPlayMode('multi')}
-                                className={`py-2.5 px-3 rounded-2xl font-black text-sm border transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                                    playMode === 'multi'
-                                        ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.25)]'
-                                        : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
-                                }`}
-                            >
-                                <Users className="w-4 h-4" />
-                                <span>เล่น 2 คน (Battle)</span>
-                            </button>
-                        </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5 text-left">
                             {playMode === 'solo' ? (
