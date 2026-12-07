@@ -127,13 +127,20 @@ function stripHtml(raw) {
         .trim();
 }
 
-const CALC_SUBJECT_REGEX = /(คณิต|คำนวณ|อนุกรม|ตาราง|สดมภ์|เงื่อนไขสัญลักษณ์|โอเปอเรต|math|numeric|calc|quant)/i;
+const CALC_SUBJECT_REGEX = /(คณิต|คำนวณ|อนุกรม|ตาราง|สดมภ์|เงื่อนไขสัญลักษณ์|โอเปอเรต|วิเคราะห์ข้อมูล|math|numeric|calc|quant)/i;
 const CALC_TEXT_REGEX = /(อนุกรม|ร้อยละ|เปอร์เซ็นต์|สมการ|คำนวณ|ผลบวก|ผลต่าง|อัตราส่วน|เศษส่วน|พื้นที่|ปริมาตร|ความน่าจะเป็น|ค่าเฉลี่ย|×|÷|√|\d+\s*[+\-*/=]\s*\d+|\d+%)/i;
 
 function isNonCalculationQuestion(q) {
     if (!q) return false;
-    const subj = String(q.subject || '');
-    if (CALC_SUBJECT_REGEX.test(subj)) return false;
+    const metaText = [
+        q.subject,
+        q.category,
+        q.skill,
+        ...(Array.isArray(q.catalogs) ? q.catalogs : [q.catalogs]),
+    ]
+        .filter(Boolean)
+        .join(' ');
+    if (CALC_SUBJECT_REGEX.test(metaText)) return false;
     if (CALC_TEXT_REGEX.test(q.question_text || '')) return false;
     return true;
 }
@@ -158,7 +165,10 @@ function normalizeQuestion(q, idx) {
     if (!choices.A || !choices.B || !choices.C || !choices.D) return null;
     return {
         id: q.id || `q-${idx}`,
-        subject: q.subject || q.category || 'แนวข้อสอบ ก.พ.',
+        subject: q.skill || q.category || q.subject || 'แนวข้อสอบ ก.พ.',
+        category: q.category || '',
+        skill: q.skill || '',
+        catalogs: q.catalogs || [],
         question_text: text,
         choices,
         correct_answer: correct,
@@ -305,41 +315,48 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         });
     }, []);
 
-    // Load questions from PreExam API (fallback cleanly to demo ก.พ. deck)
-    useEffect(() => {
-        let cancelled = false;
-        async function fetchPool() {
-            setLoadingQuestions(true);
-            try {
-                const res = await examService.getQuestions({ limit: 30 });
-                const rawList = Array.isArray(res)
-                    ? res
+    const seenQuestionIdsRef = useRef(new Set());
+
+    // Load random non-calculation questions from PreExam D1 API (fallback cleanly to demo deck)
+    const loadRandomQuestions = useCallback(async () => {
+        setLoadingQuestions(true);
+        try {
+            const res = await examService.getQuestions({ limit: 120, orderBy: 'random', _t: Date.now() });
+            const rawList = Array.isArray(res?.data?.rows)
+                ? res.data.rows
+                : Array.isArray(res?.rows)
+                    ? res.rows
                     : Array.isArray(res?.data)
                         ? res.data
-                        : Array.isArray(res?.questions)
-                            ? res.questions
-                            : [];
-                const valid = rawList
-                    .map(normalizeQuestion)
-                    .filter((q) => q && q.question_text.length <= 220 && isNonCalculationQuestion(q));
+                        : Array.isArray(res)
+                            ? res
+                            : Array.isArray(res?.questions)
+                                ? res.questions
+                                : [];
+            const valid = rawList
+                .map(normalizeQuestion)
+                .filter((q) => q && q.question_text.length <= 240 && isNonCalculationQuestion(q));
 
-                if (!cancelled && valid.length >= 4) {
-                    setQuestionPool(valid);
-                    setQuestionSource('api');
-                } else if (!cancelled) {
-                    setQuestionPool(FALLBACK_QUESTIONS);
-                    setQuestionSource('demo');
-                }
-            } catch {
-                if (!cancelled) {
-                    setQuestionPool(FALLBACK_QUESTIONS);
-                    setQuestionSource('demo');
-                }
-            } finally {
-                if (!cancelled) setLoadingQuestions(false);
+            if (valid.length >= 4) {
+                setQuestionPool(valid);
+                setQuestionSource('api');
+                return valid;
             }
+            setQuestionPool(FALLBACK_QUESTIONS);
+            setQuestionSource('demo');
+            return FALLBACK_QUESTIONS;
+        } catch {
+            setQuestionPool(FALLBACK_QUESTIONS);
+            setQuestionSource('demo');
+            return FALLBACK_QUESTIONS;
+        } finally {
+            setLoadingQuestions(false);
         }
-        fetchPool();
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        loadRandomQuestions();
         // Load live scoreboard on mount
         api.get(`/arcade/${gameId}/leaderboard`)
             .then((res) => {
@@ -351,7 +368,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         return () => {
             cancelled = true;
         };
-    }, [gameId]);
+    }, [gameId, loadRandomQuestions]);
 
     const playSfx = useCallback((key) => {
         if (mutedRef.current) return;
@@ -508,7 +525,16 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
     }, [playSfx]);
 
     const startGame = useCallback(() => {
-        const deck = shuffleArray(questionPool).slice(0, Math.min(10, questionPool.length));
+        // Prefer unseen questions first so rounds don't repeat!
+        const unseen = questionPool.filter((q) => !seenQuestionIdsRef.current.has(q.id));
+        let sourcePool = unseen.length >= 10 ? unseen : questionPool;
+        if (unseen.length < 10) {
+            seenQuestionIdsRef.current.clear();
+            // Refresh a new random batch from D1 in the background for next round
+            loadRandomQuestions();
+        }
+        const deck = shuffleArray(sourcePool).slice(0, Math.min(10, sourcePool.length));
+        deck.forEach((q) => seenQuestionIdsRef.current.add(q.id));
         const g = gameRef.current;
         g.running = true;
         g.mode = playMode;
@@ -564,7 +590,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         setCurrentQuestion(deck[0]);
         spawnChoiceMeteors(0, g.width);
         setPhase('playing');
-    }, [playMode, questionPool, spawnChoiceMeteors]);
+    }, [loadRandomQuestions, playMode, questionPool, spawnChoiceMeteors]);
 
     // Keyboard controls
     useEffect(() => {
