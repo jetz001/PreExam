@@ -145,6 +145,14 @@ function isNonCalculationQuestion(q) {
     return true;
 }
 
+function isShortChoiceQuestion(q, maxChoiceLen = 28, maxAvgLen = 22) {
+    if (!q || !q.choices) return false;
+    const vals = ['A', 'B', 'C', 'D'].map((k) => String(q.choices[k] || '').trim());
+    if (vals.some((v) => !v || v.length > maxChoiceLen)) return false;
+    const avg = vals.reduce((sum, v) => sum + v.length, 0) / 4;
+    return avg <= maxAvgLen;
+}
+
 function normalizeQuestion(q, idx) {
     const getChoice = (key, i) => {
         const val =
@@ -361,11 +369,11 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
 
     const seenQuestionIdsRef = useRef(new Set());
 
-    // Load random non-calculation questions from PreExam D1 API (fallback cleanly to demo deck)
+    // Load random non-calculation, short-choice questions from PreExam D1 API
     const loadRandomQuestions = useCallback(async () => {
         setLoadingQuestions(true);
         try {
-            const res = await examService.getQuestions({ limit: 120, orderBy: 'random', _t: Date.now() });
+            const res = await examService.getQuestions({ limit: 260, orderBy: 'random', _t: Date.now() });
             const rawList = Array.isArray(res?.data?.rows)
                 ? res.data.rows
                 : Array.isArray(res?.rows)
@@ -377,22 +385,33 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             : Array.isArray(res?.questions)
                                 ? res.questions
                                 : [];
-            const valid = rawList
+            const nonCalc = rawList
                 .map(normalizeQuestion)
-                .filter((q) => q && q.question_text.length <= 240 && isNonCalculationQuestion(q));
+                .filter((q) => q && q.question_text.length <= 180 && isNonCalculationQuestion(q));
+
+            // Tier 1: very short choices (<= 28 chars each, avg <= 22)
+            let valid = nonCalc.filter((q) => isShortChoiceQuestion(q, 28, 22));
+            // Tier 2 fallback if batch had fewer than 10: slightly wider (<= 40 chars each, avg <= 30)
+            if (valid.length < 10) {
+                valid = nonCalc.filter((q) => isShortChoiceQuestion(q, 40, 30));
+            }
 
             if (valid.length >= 4) {
                 setQuestionPool(valid);
                 setQuestionSource('api');
                 return valid;
             }
-            setQuestionPool(FALLBACK_QUESTIONS);
+            const shortFallback = FALLBACK_QUESTIONS.filter((q) => isShortChoiceQuestion(q, 40, 30));
+            const fallbackDeck = shortFallback.length >= 4 ? shortFallback : FALLBACK_QUESTIONS;
+            setQuestionPool(fallbackDeck);
             setQuestionSource('demo');
-            return FALLBACK_QUESTIONS;
+            return fallbackDeck;
         } catch {
-            setQuestionPool(FALLBACK_QUESTIONS);
+            const shortFallback = FALLBACK_QUESTIONS.filter((q) => isShortChoiceQuestion(q, 40, 30));
+            const fallbackDeck = shortFallback.length >= 4 ? shortFallback : FALLBACK_QUESTIONS;
+            setQuestionPool(fallbackDeck);
             setQuestionSource('demo');
-            return FALLBACK_QUESTIONS;
+            return fallbackDeck;
         } finally {
             setLoadingQuestions(false);
         }
