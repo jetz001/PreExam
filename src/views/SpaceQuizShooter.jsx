@@ -185,6 +185,50 @@ function shuffleArray(arr) {
     return copy;
 }
 
+function formatMeteorLines(rawText, maxCharsPerLine = 13, maxLines = 2) {
+    const text = String(rawText || '').trim();
+    if (!text) return [''];
+    if (text.length <= maxCharsPerLine) return [text];
+
+    const lines = [];
+    let rest = text;
+    for (let lineIdx = 0; lineIdx < maxLines; lineIdx++) {
+        if (rest.length <= maxCharsPerLine) {
+            lines.push(rest);
+            rest = '';
+            break;
+        }
+        const isLast = lineIdx === maxLines - 1;
+        if (isLast) {
+            lines.push(`${rest.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}...`);
+            rest = '';
+        } else {
+            // Try breaking nicely on space if present near the limit
+            const slice = rest.slice(0, maxCharsPerLine);
+            const lastSpace = slice.lastIndexOf(' ');
+            if (lastSpace >= Math.floor(maxCharsPerLine * 0.55)) {
+                lines.push(slice.slice(0, lastSpace).trimEnd());
+                rest = rest.slice(lastSpace + 1).trimStart();
+            } else {
+                lines.push(slice.trimEnd());
+                rest = rest.slice(maxCharsPerLine).trimStart();
+            }
+        }
+    }
+    return lines;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+}
+
 export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-shooter', initialPlayMode = 'solo' } = {}) {
     const navigate = useNavigate();
     const handleExit = useCallback(() => {
@@ -401,18 +445,28 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         }
     }, []);
 
-    const makeMeteor = useCallback((meta, width, yOffset, qIdx) => {
-        const speedBoost = 1 + Math.min(0.65, qIdx * 0.05);
-        const radius = 24 + Math.random() * 14;
+    const makeMeteor = useCallback((meta, choiceText, width, yOffset, qIdx, laneIdx = null) => {
+        const speedBoost = 1 + Math.min(0.45, qIdx * 0.04);
+        const isNarrow = width < 520;
+        const radius = isNarrow ? 38 + Math.random() * 6 : 46 + Math.random() * 8;
+        const lines = formatMeteorLines(choiceText, isNarrow ? 11 : 14, 2);
+        const lanes = isNarrow ? 3 : 4;
+        const lane = laneIdx !== null ? laneIdx % lanes : Math.floor(Math.random() * lanes);
+        const laneW = width / lanes;
+        const pad = radius + 16;
+        const rawX = laneW * (lane + 0.5) + (Math.random() - 0.5) * Math.min(24, laneW * 0.22);
+        const x = Math.max(pad, Math.min(width - pad, rawX));
         return {
             choiceKey: meta.key,
             label: meta.label,
+            choiceText,
+            lines,
             color: meta.color,
-            x: radius + 12 + Math.random() * Math.max(40, width - (radius + 12) * 2),
+            x,
             y: yOffset,
-            speed: (65 + Math.random() * 75) * speedBoost,
+            speed: (44 + Math.random() * 28) * speedBoost,
             rot: Math.random() * Math.PI * 2,
-            rotSpd: (Math.random() - 0.5) * 2.2,
+            rotSpd: (Math.random() - 0.5) * 1.1,
             radius,
             spriteKey: `meteor${Math.floor(Math.random() * 4) + 1}`,
         };
@@ -422,23 +476,22 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
         const g = gameRef.current;
         const q = g.deck[qIdx];
         const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer) || CHOICE_META[0];
-        // Initial dense wave: 10 meteors (all 4 choices guaranteed + extra repeats)
+        // Initial wave: 6 big readable meteors (all 4 choices + 2 repeats, spaced vertically so text never overlaps)
         const initialMetas = shuffleArray([
-            ...CHOICE_META,
             ...CHOICE_META,
             correctMeta,
             CHOICE_META[Math.floor(Math.random() * 4)],
         ]);
+        const lanes = width < 520 ? 3 : 4;
         g.meteors = initialMetas.map((meta, i) => {
-            const col = i % 5;
-            const colWidth = width / 5;
-            const m = makeMeteor(meta, width, -35 - Math.floor(i / 5) * 95 - Math.random() * 60, qIdx);
-            m.x = Math.max(m.radius + 10, Math.min(width - m.radius - 10, colWidth * (col + 0.5) + (Math.random() - 0.5) * colWidth * 0.45));
-            return m;
+            const row = Math.floor(i / lanes);
+            const col = i % lanes;
+            const choiceText = q?.choices?.[meta.key] || meta.label;
+            return makeMeteor(meta, choiceText, width, -55 - row * 140 - col * 36, qIdx, col);
         });
-        g.meteorSpawnTimer = 0.45;
-        g.questionTimer = 15;
-        setTimeLeft(15);
+        g.meteorSpawnTimer = 0.85;
+        g.questionTimer = 18;
+        setTimeLeft(18);
     }, [makeMeteor]);
 
     const finishGame = useCallback(() => {
@@ -744,16 +797,17 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                     advanceQuestion();
                 }
             } else {
-                // Continuous meteor shower (up to 16 meteors on screen, repeated choices OK!)
+                // Continuous meteor shower (up to 10 big readable meteors on screen, repeated choices OK!)
                 const q = g.deck[g.qIdx];
                 g.meteorSpawnTimer -= dt;
-                if (g.meteorSpawnTimer <= 0 && g.meteors.length < 16) {
-                    g.meteorSpawnTimer = 0.38 + Math.random() * 0.25;
-                    const pickCorrect = Math.random() < 0.32 && q;
+                if (g.meteorSpawnTimer <= 0 && g.meteors.length < 10) {
+                    g.meteorSpawnTimer = 0.72 + Math.random() * 0.35;
+                    const pickCorrect = Math.random() < 0.35 && q;
                     const meta = pickCorrect
                         ? (CHOICE_META.find((c) => c.key === q.correct_answer) || CHOICE_META[0])
                         : CHOICE_META[Math.floor(Math.random() * CHOICE_META.length)];
-                    g.meteors.push(makeMeteor(meta, g.width, -40 - Math.random() * 30, g.qIdx));
+                    const choiceText = q?.choices?.[meta.key] || meta.label;
+                    g.meteors.push(makeMeteor(meta, choiceText, g.width, -60 - Math.random() * 25, g.qIdx));
                 }
 
                 // Question countdown timer
@@ -818,6 +872,8 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             } else {
                                 const owner = l.owner || 1;
                                 const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer);
+                                const correctText = q?.choices?.[q?.correct_answer] || correctMeta?.label || '';
+                                const shortCorrect = correctText.length > 26 ? `${correctText.slice(0, 25)}...` : correctText;
                                 if (g.mode === 'multi') {
                                     if (owner === 2) {
                                         g.p2Combo = 0;
@@ -830,14 +886,14 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                                         g.invulnTimer = 1.2;
                                         setScore(g.score);
                                     }
-                                    triggerFeedback('wrong', `P${owner} ยิงผิด (-50)! เฉลย: ข้อ ${correctMeta?.label || q?.correct_answer}`);
+                                    triggerFeedback('wrong', `P${owner} ยิงผิด (-50)! เฉลย: ${shortCorrect}`);
                                 } else {
                                     g.combo = 0;
                                     g.lives -= 1;
                                     g.invulnTimer = 1.4;
                                     setCombo(0);
                                     setLives(g.lives);
-                                    triggerFeedback('wrong', `ผิด! เฉลยคือข้อ ${correctMeta?.label || q?.correct_answer}`);
+                                    triggerFeedback('wrong', `ผิด! เฉลย: ${shortCorrect}`);
                                 }
                                 playSfx('wrong');
                                 spawnBurst(m.x, m.y, '#fb7185', 22);
@@ -947,26 +1003,26 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 }
             }
 
-            // 4. Choice Meteors (ก ข ค ง)
+            // 4. Big Choice Meteors with Choice Text directly on them
             for (const m of g.meteors) {
                 // Soft colored aura
                 ctx.save();
                 ctx.beginPath();
-                ctx.arc(m.x, m.y, m.radius + 7, 0, Math.PI * 2);
-                ctx.fillStyle = `${m.color}28`;
+                ctx.arc(m.x, m.y, m.radius + 6, 0, Math.PI * 2);
+                ctx.fillStyle = `${m.color}24`;
                 ctx.fill();
                 ctx.lineWidth = 2.5;
                 ctx.strokeStyle = m.color;
                 ctx.stroke();
                 ctx.restore();
 
-                // Rotating meteor sprite
+                // Rotating meteor sprite (big!)
                 const mImg = imgs[m.spriteKey];
                 ctx.save();
                 ctx.translate(m.x, m.y);
                 ctx.rotate(m.rot);
                 if (mImg?.complete && mImg.naturalWidth > 0) {
-                    const sz = m.radius * 1.95;
+                    const sz = m.radius * 2.05;
                     ctx.drawImage(mImg, -sz / 2, -sz / 2, sz, sz);
                 } else {
                     ctx.fillStyle = '#78350f';
@@ -976,21 +1032,35 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 }
                 ctx.restore();
 
-                // Crisp upright choice letter badge (ก / ข / ค / ง)
+                // High-contrast readable choice text pill right over the meteor
+                const lines = m.lines && m.lines.length > 0 ? m.lines : [m.label];
                 ctx.save();
-                ctx.beginPath();
-                ctx.arc(m.x, m.y, 18, 0, Math.PI * 2);
+                const fontSize = g.width < 520 ? 12 : 14;
+                ctx.font = `700 ${fontSize}px "Noto Sans Thai", "Sarabun", sans-serif`;
+                const lineH = fontSize + 5;
+                let maxW = 0;
+                for (const ln of lines) {
+                    maxW = Math.max(maxW, ctx.measureText(ln).width);
+                }
+                const boxW = Math.min(Math.max(maxW + 18, 66), m.radius * 2.65);
+                const boxH = lines.length * lineH + 10;
+                const bx = m.x - boxW / 2;
+                const by = m.y - boxH / 2;
+
+                drawRoundedRect(ctx, bx, by, boxW, boxH, 10);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
                 ctx.fill();
-                ctx.lineWidth = 2.5;
+                ctx.lineWidth = 2;
                 ctx.strokeStyle = m.color;
                 ctx.stroke();
 
                 ctx.fillStyle = '#ffffff';
-                ctx.font = '800 20px "Noto Sans Thai", "Sarabun", sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(m.label, m.x, m.y + 1);
+                lines.forEach((ln, idx) => {
+                    const ly = by + 5 + lineH * (idx + 0.5);
+                    ctx.fillText(ln, m.x, ly, boxW - 10);
+                });
                 ctx.restore();
             }
 
@@ -1212,10 +1282,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                             ยิงช้อยอวกาศ (Space Quiz)
                         </h2>
                         <p className="text-slate-300 text-sm sm:text-base mb-5 leading-relaxed">
-                            อ่านโจทย์ด้านบน แล้วบังคับยานยิงอุกกาบาตตัวเลือก <strong className="text-sky-300">ก</strong>{' '}
-                            <strong className="text-emerald-300">ข</strong>{' '}
-                            <strong className="text-amber-300">ค</strong>{' '}
-                            <strong className="text-rose-300">ง</strong> ที่ถูกต้องก่อนตกถึงพื้น!
+                            อ่านโจทย์ด้านบน แล้วบังคับยานยิงอุกกาบาตที่มี<strong className="text-amber-300">คำตอบที่ถูกต้อง</strong>ให้ทันก่อนหมดเวลา!
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5 text-left">
@@ -1309,11 +1376,11 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             {/* ── PLAYING SCREEN ── */}
             {phase === 'playing' && (
                 <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                    {/* Compact Question & Choices HUD */}
+                    {/* Compact Question HUD (Choices are right on the meteors!) */}
                     {currentQuestion && (
                         <section className="bg-slate-900/95 border-b border-white/15 px-3 sm:px-5 py-2.5 sm:py-3 z-10 shadow-lg">
                             <div className="max-w-5xl mx-auto">
-                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <div className="flex items-center justify-between gap-2 mb-1">
                                     <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-200 bg-indigo-500/25 border border-indigo-400/35 px-2.5 py-0.5 rounded-full">
                                         ข้อ {questionIndex + 1}/{totalQuestions} • {currentQuestion.subject}
                                     </span>
@@ -1327,27 +1394,9 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                                         ⏱ {timeLeft} วิ
                                     </span>
                                 </div>
-                                <p className="text-sm sm:text-base font-bold text-white leading-snug mb-2">
+                                <p className="text-sm sm:text-base font-bold text-white leading-snug">
                                     {currentQuestion.question_text}
                                 </p>
-                                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-                                    {CHOICE_META.map((c) => (
-                                        <div
-                                            key={c.key}
-                                            className="flex items-start gap-2 rounded-xl px-2.5 py-1.5 border text-xs sm:text-sm"
-                                            style={{ backgroundColor: c.bg, borderColor: `${c.border}55` }}
-                                        >
-                                            <span
-                                                className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg font-black text-xs flex items-center justify-center shrink-0 mt-0.5 ${c.badgeClass}`}
-                                            >
-                                                {c.label}
-                                            </span>
-                                            <span className="text-white/95 font-medium leading-tight line-clamp-2">
-                                                {currentQuestion.choices[c.key]}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
                             </div>
                         </section>
                     )}
