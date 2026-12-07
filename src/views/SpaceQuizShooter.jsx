@@ -1,0 +1,1561 @@
+'use client';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+    ArrowLeft,
+    Crosshair,
+    Volume2,
+    VolumeX,
+    RotateCcw,
+    Play,
+    Trophy,
+    Sparkles,
+    Heart,
+    CheckCircle2,
+    XCircle,
+    Loader2,
+    Smartphone,
+    Keyboard,
+    User,
+    Users,
+} from 'lucide-react';
+import examService from '../services/examService';
+import api from '../services/api';
+
+const ASSET_BASE = '/arcade/space-quiz';
+
+const CHOICE_META = [
+    { key: 'A', label: 'ก', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.22)', border: '#38bdf8', badgeClass: 'bg-sky-500 text-white' },
+    { key: 'B', label: 'ข', color: '#34d399', bg: 'rgba(52, 211, 153, 0.22)', border: '#34d399', badgeClass: 'bg-emerald-500 text-white' },
+    { key: 'C', label: 'ค', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.22)', border: '#fbbf24', badgeClass: 'bg-amber-500 text-slate-950' },
+    { key: 'D', label: 'ง', color: '#fb7185', bg: 'rgba(251, 113, 133, 0.22)', border: '#fb7185', badgeClass: 'bg-rose-500 text-white' },
+];
+
+const FALLBACK_QUESTIONS = [
+    {
+        id: 'demo-1',
+        subject: 'ภาษาอังกฤษ ก.พ.',
+        question_text: 'The meeting was ______ until next Monday because the director was ill.',
+        choices: { A: 'postponed', B: 'prevented', C: 'protected', D: 'provided' },
+        correct_answer: 'A',
+        explanation: 'postponed แปลว่า เลื่อนออกไป (postpone until = เลื่อนไปจนถึง)',
+    },
+    {
+        id: 'demo-2',
+        subject: 'กฎหมาย ก.พ.',
+        question_text: 'พ.ร.บ. ระเบียบบริหารราชการแผ่นดิน พ.ศ. 2534 จัดระเบียบบริหารราชการแผ่นดินเป็นกี่ส่วน?',
+        choices: { A: '2 ส่วน', B: '3 ส่วน (ส่วนกลาง ส่วนภูมิภาค ส่วนท้องถิ่น)', C: '4 ส่วน', D: '5 ส่วน' },
+        correct_answer: 'B',
+        explanation: 'มาตรา 4 กำหนดให้จัดระเบียบบริหารราชการแผ่นดินเป็น 3 ส่วน คือ ราชการบริหารส่วนกลาง ส่วนภูมิภาค และส่วนท้องถิ่น',
+    },
+    {
+        id: 'demo-3',
+        subject: 'ภาษาไทย ก.พ.',
+        question_text: 'สำนวน "น้ำลดตอผุด" มีความหมายตรงกับข้อใด?',
+        choices: { A: 'ความจริงที่ปิดบังไว้ปรากฏออกมาเมื่อหมดอำนาจ', B: 'ทำงานไม่รอบคอบ', C: 'พูดจาไม่ตรงไปตรงมา', D: 'รีบร้อนจนเกิดความเสียหาย' },
+        correct_answer: 'A',
+        explanation: 'น้ำลดตอผุด หมายถึง เมื่อหมดอำนาจหรือหมดวาสนา ความชั่วหรือความจริงที่เคยปกปิดไว้ก็ปรากฏออกมา',
+    },
+    {
+        id: 'demo-4',
+        subject: 'ภาษาอังกฤษ ก.พ.',
+        question_text: 'คำว่า "Mandatory" มีความหมายใกล้เคียงกับข้อใดมากที่สุด?',
+        choices: { A: 'Optional', B: 'Required', C: 'Temporary', D: 'Flexible' },
+        correct_answer: 'B',
+        explanation: 'Mandatory แปลว่า บังคับ / จำเป็นต้องทำ มีความหมายใกล้เคียงกับ Required',
+    },
+    {
+        id: 'demo-5',
+        subject: 'กฎหมาย ก.พ.',
+        question_text: 'พ.ร.ฎ. ว่าด้วยหลักเกณฑ์และวิธีการบริหารกิจการบ้านเมืองที่ดี พ.ศ. 2546 มีเป้าหมายกี่ประการ?',
+        choices: { A: '5 ประการ', B: '6 ประการ', C: '7 ประการ', D: '8 ประการ' },
+        correct_answer: 'C',
+        explanation: 'มาตรา 6 กำหนดเป้าหมายการบริหารกิจการบ้านเมืองที่ดีไว้ทั้งหมด 7 ประการ',
+    },
+    {
+        id: 'demo-6',
+        subject: 'ภาษาไทย ก.พ.',
+        question_text: 'คำในข้อใดสะกดถูกต้องตามพจนานุกรมฉบับราชบัณฑิตยสถาน?',
+        choices: { A: 'อนุญาติ', B: 'สังเกตุ', C: 'โอกาส', D: 'กฏหมาย' },
+        correct_answer: 'C',
+        explanation: 'โอกาส สะกดถูกต้อง (ที่ถูกต้องของคำอื่น: อนุญาต, สังเกต, กฎหมาย)',
+    },
+    {
+        id: 'demo-7',
+        subject: 'กฎหมาย ก.พ.',
+        question_text: 'พ.ร.บ. มาตรฐานทางจริยธรรม พ.ศ. 2562 กำหนดมาตรฐานทางจริยธรรมของเจ้าหน้าที่ของรัฐไว้กี่ประการ?',
+        choices: { A: '5 ประการ', B: '6 ประการ', C: '7 ประการ', D: '9 ประการ' },
+        correct_answer: 'C',
+        explanation: 'มาตรา 5 แห่ง พ.ร.บ. มาตรฐานทางจริยธรรม พ.ศ. 2562 กำหนดมาตรฐานทางจริยธรรมไว้ 7 ประการ',
+    },
+    {
+        id: 'demo-8',
+        subject: 'ภาษาอังกฤษ ก.พ.',
+        question_text: 'If she ______ harder, she would pass the civil service exam.',
+        choices: { A: 'study', B: 'studies', C: 'studied', D: 'has studied' },
+        correct_answer: 'C',
+        explanation: 'If-Clause Type 2 (เรื่องสมมติปัจจุบัน): If + V.2, S + would + V.1 → studied',
+    },
+    {
+        id: 'demo-9',
+        subject: 'กฎหมาย ก.พ.',
+        question_text: 'การออกคำสั่งทางปกครองที่เป็นหนังสือ ต้องแจ้งสิทธิในการอุทธรณ์ภายในกี่วัน (กรณีทั่วไป)?',
+        choices: { A: '7 วัน', B: '15 วัน', C: '30 วัน', D: '60 วัน' },
+        correct_answer: 'B',
+        explanation: 'ตาม พ.ร.บ. วิธีปฏิบัติราชการทางปกครอง มาตรา 44 คู่กรณีมีสิทธิอุทธรณ์คำสั่งทางปกครองภายใน 15 วันนับแต่วันที่ได้รับแจ้ง',
+    },
+    {
+        id: 'demo-10',
+        subject: 'ภาษาอังกฤษ ก.พ.',
+        question_text: 'คำว่า "Punctual" มีความหมายตรงกับข้อใด?',
+        choices: { A: 'สุภาพเรียบร้อย', B: 'ตรงต่อเวลา', C: 'รอบคอบระมัดระวัง', D: 'ขยันหมั่นเพียร' },
+        correct_answer: 'B',
+        explanation: 'Punctual (adj.) แปลว่า ตรงต่อเวลา เช่น He is always punctual for meetings.',
+    },
+];
+
+function stripHtml(raw) {
+    if (!raw) return '';
+    return String(raw)
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+const CALC_SUBJECT_REGEX = /(คณิต|คำนวณ|อนุกรม|ตาราง|สดมภ์|เงื่อนไขสัญลักษณ์|โอเปอเรต|math|numeric|calc|quant)/i;
+const CALC_TEXT_REGEX = /(อนุกรม|ร้อยละ|เปอร์เซ็นต์|สมการ|คำนวณ|ผลบวก|ผลต่าง|อัตราส่วน|เศษส่วน|พื้นที่|ปริมาตร|ความน่าจะเป็น|ค่าเฉลี่ย|×|÷|√|\d+\s*[+\-*/=]\s*\d+|\d+%)/i;
+
+function isNonCalculationQuestion(q) {
+    if (!q) return false;
+    const subj = String(q.subject || '');
+    if (CALC_SUBJECT_REGEX.test(subj)) return false;
+    if (CALC_TEXT_REGEX.test(q.question_text || '')) return false;
+    return true;
+}
+
+function normalizeQuestion(q, idx) {
+    const getChoice = (key, i) => {
+        const val =
+            q[`choice_${key.toLowerCase()}`] ??
+            q.choices?.[key] ??
+            (Array.isArray(q.choices) ? q.choices[i] : '');
+        return stripHtml(val);
+    };
+    const choices = {
+        A: getChoice('A', 0),
+        B: getChoice('B', 1),
+        C: getChoice('C', 2),
+        D: getChoice('D', 3),
+    };
+    const correct = String(q.correct_answer || '').trim().toUpperCase();
+    const text = stripHtml(q.question_text);
+    if (!text || !['A', 'B', 'C', 'D'].includes(correct)) return null;
+    if (!choices.A || !choices.B || !choices.C || !choices.D) return null;
+    return {
+        id: q.id || `q-${idx}`,
+        subject: q.subject || q.category || 'แนวข้อสอบ ก.พ.',
+        question_text: text,
+        choices,
+        correct_answer: correct,
+        explanation: stripHtml(q.explanation || ''),
+    };
+}
+
+function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-shooter', initialPlayMode = 'solo' } = {}) {
+    const navigate = useNavigate();
+    const handleExit = useCallback(() => {
+        if (typeof onExit === 'function') {
+            onExit();
+        } else {
+            navigate('/arcade');
+        }
+    }, [navigate, onExit]);
+
+    // UI State
+    const [playMode, setPlayMode] = useState(initialPlayMode === 'multi' ? 'multi' : 'solo'); // 'solo' | 'multi'
+    const [phase, setPhase] = useState('menu'); // 'menu' | 'playing' | 'gameover'
+    const [loadingQuestions, setLoadingQuestions] = useState(true);
+    const [questionSource, setQuestionSource] = useState('demo'); // 'api' | 'demo'
+    const [questionPool, setQuestionPool] = useState(FALLBACK_QUESTIONS);
+    const [muted, setMuted] = useState(false);
+
+    // Live HUD State
+    const [currentQuestion, setCurrentQuestion] = useState(null);
+    const [questionIndex, setQuestionIndex] = useState(0);
+    const [totalQuestions, setTotalQuestions] = useState(10);
+    const [score, setScore] = useState(0);
+    const [p2Score, setP2Score] = useState(0);
+    const [bestScore, setBestScore] = useState(() => {
+        if (typeof window === 'undefined') return 0;
+        return Number(localStorage.getItem('preexam_space_quiz_best') || 0);
+    });
+    const [lives, setLives] = useState(3);
+    const [combo, setCombo] = useState(0);
+    const [maxCombo, setMaxCombo] = useState(0);
+    const [correctCount, setCorrectCount] = useState(0);
+    const [answeredCount, setAnsweredCount] = useState(0);
+    const [mistakes, setMistakes] = useState([]);
+    const [feedback, setFeedback] = useState(null); // { type: 'correct'|'wrong'|'timeout', text: string }
+    const [timeLeft, setTimeLeft] = useState(15);
+    const [scoreSaveStatus, setScoreSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'guest' | 'error'
+    const [leaderboard, setLeaderboard] = useState([]);
+
+    // Refs for canvas & game loop
+    const canvasRef = useRef(null);
+    const containerRef = useRef(null);
+    const imagesRef = useRef({});
+    const audioRef = useRef({});
+    const mutedRef = useRef(false);
+    const keysRef = useRef({});
+    const pointerDragRef = useRef({
+        p1: { pointerId: null, targetX: null, targetY: null },
+        p2: { pointerId: null, targetX: null, targetY: null },
+    });
+
+    const gameRef = useRef({
+        running: false,
+        mode: 'solo',
+        width: 800,
+        height: 460,
+        bgScroll: 0,
+        time: 0,
+        playerX: 400,
+        playerY: 390,
+        playerTilt: 0,
+        p2X: 560,
+        p2Y: 390,
+        p2Tilt: 0,
+        invulnTimer: 0,
+        p2InvulnTimer: 0,
+        shootCooldown: 0,
+        p2ShootCooldown: 0,
+        score: 0,
+        p2Score: 0,
+        lives: 3,
+        combo: 0,
+        p2Combo: 0,
+        maxCombo: 0,
+        correctCount: 0,
+        answeredCount: 0,
+        mistakes: [],
+        deck: [],
+        qIdx: 0,
+        roundCooldown: 0,
+        meteorSpawnTimer: 0,
+        questionTimer: 15,
+        lasers: [],
+        meteors: [],
+        particles: [],
+        bgStars: [],
+    });
+
+    useEffect(() => {
+        mutedRef.current = muted;
+    }, [muted]);
+
+    // Preload Kenney CC0 sprites & audio
+    useEffect(() => {
+        const spriteFiles = {
+            bg: `${ASSET_BASE}/darkPurple.png`,
+            ship: `${ASSET_BASE}/playerShip1_blue.png`,
+            ship2: `${ASSET_BASE}/playerShip1_red.png`,
+            life: `${ASSET_BASE}/playerLife1_blue.png`,
+            fire1: `${ASSET_BASE}/fire01.png`,
+            fire2: `${ASSET_BASE}/fire02.png`,
+            shield: `${ASSET_BASE}/shield1.png`,
+            laser: `${ASSET_BASE}/laserBlue01.png`,
+            laser2: `${ASSET_BASE}/laserRed01.png`,
+            star: `${ASSET_BASE}/star1.png`,
+            meteor1: `${ASSET_BASE}/meteor1.png`,
+            meteor2: `${ASSET_BASE}/meteor2.png`,
+            meteor3: `${ASSET_BASE}/meteor3.png`,
+            meteor4: `${ASSET_BASE}/meteor4.png`,
+        };
+        Object.entries(spriteFiles).forEach(([k, src]) => {
+            const img = new Image();
+            img.src = src;
+            imagesRef.current[k] = img;
+        });
+
+        const audioFiles = {
+            laser: `${ASSET_BASE}/sfx_laser1.ogg`,
+            correct: `${ASSET_BASE}/sfx_twoTone.ogg`,
+            wrong: `${ASSET_BASE}/sfx_shieldDown.ogg`,
+            lose: `${ASSET_BASE}/sfx_lose.ogg`,
+        };
+        Object.entries(audioFiles).forEach(([k, src]) => {
+            const a = new Audio(src);
+            a.preload = 'auto';
+            a.volume = k === 'laser' ? 0.35 : 0.55;
+            audioRef.current[k] = a;
+        });
+    }, []);
+
+    // Load questions from PreExam API (fallback cleanly to demo ก.พ. deck)
+    useEffect(() => {
+        let cancelled = false;
+        async function fetchPool() {
+            setLoadingQuestions(true);
+            try {
+                const res = await examService.getQuestions({ limit: 30 });
+                const rawList = Array.isArray(res)
+                    ? res
+                    : Array.isArray(res?.data)
+                        ? res.data
+                        : Array.isArray(res?.questions)
+                            ? res.questions
+                            : [];
+                const valid = rawList
+                    .map(normalizeQuestion)
+                    .filter((q) => q && q.question_text.length <= 220 && isNonCalculationQuestion(q));
+
+                if (!cancelled && valid.length >= 4) {
+                    setQuestionPool(valid);
+                    setQuestionSource('api');
+                } else if (!cancelled) {
+                    setQuestionPool(FALLBACK_QUESTIONS);
+                    setQuestionSource('demo');
+                }
+            } catch {
+                if (!cancelled) {
+                    setQuestionPool(FALLBACK_QUESTIONS);
+                    setQuestionSource('demo');
+                }
+            } finally {
+                if (!cancelled) setLoadingQuestions(false);
+            }
+        }
+        fetchPool();
+        // Load live scoreboard on mount
+        api.get(`/arcade/${gameId}/leaderboard`)
+            .then((res) => {
+                if (!cancelled && res?.data?.success && Array.isArray(res.data.data)) {
+                    setLeaderboard(res.data.data.slice(0, 5));
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [gameId]);
+
+    const playSfx = useCallback((key) => {
+        if (mutedRef.current) return;
+        const base = audioRef.current[key];
+        if (!base) return;
+        try {
+            const clone = base.cloneNode();
+            clone.volume = base.volume;
+            clone.play().catch(() => {});
+        } catch {
+            // ignore autoplay errors
+        }
+    }, []);
+
+    const spawnBurst = useCallback((x, y, color, count = 18) => {
+        const g = gameRef.current;
+        for (let i = 0; i < count; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 70 + Math.random() * 220;
+            g.particles.push({
+                x,
+                y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0.3 + Math.random() * 0.35,
+                maxLife: 0.65,
+                color,
+                size: 3 + Math.random() * 4.5,
+            });
+        }
+    }, []);
+
+    const makeMeteor = useCallback((meta, width, yOffset, qIdx) => {
+        const speedBoost = 1 + Math.min(0.65, qIdx * 0.05);
+        const radius = 24 + Math.random() * 14;
+        return {
+            choiceKey: meta.key,
+            label: meta.label,
+            color: meta.color,
+            x: radius + 12 + Math.random() * Math.max(40, width - (radius + 12) * 2),
+            y: yOffset,
+            speed: (65 + Math.random() * 75) * speedBoost,
+            rot: Math.random() * Math.PI * 2,
+            rotSpd: (Math.random() - 0.5) * 2.2,
+            radius,
+            spriteKey: `meteor${Math.floor(Math.random() * 4) + 1}`,
+        };
+    }, []);
+
+    const spawnChoiceMeteors = useCallback((qIdx, width) => {
+        const g = gameRef.current;
+        const q = g.deck[qIdx];
+        const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer) || CHOICE_META[0];
+        // Initial dense wave: 10 meteors (all 4 choices guaranteed + extra repeats)
+        const initialMetas = shuffleArray([
+            ...CHOICE_META,
+            ...CHOICE_META,
+            correctMeta,
+            CHOICE_META[Math.floor(Math.random() * 4)],
+        ]);
+        g.meteors = initialMetas.map((meta, i) => {
+            const col = i % 5;
+            const colWidth = width / 5;
+            const m = makeMeteor(meta, width, -35 - Math.floor(i / 5) * 95 - Math.random() * 60, qIdx);
+            m.x = Math.max(m.radius + 10, Math.min(width - m.radius - 10, colWidth * (col + 0.5) + (Math.random() - 0.5) * colWidth * 0.45));
+            return m;
+        });
+        g.meteorSpawnTimer = 0.45;
+        g.questionTimer = 15;
+        setTimeLeft(15);
+    }, [makeMeteor]);
+
+    const finishGame = useCallback(() => {
+        const g = gameRef.current;
+        g.running = false;
+        const submitScore = g.mode === 'multi' ? Math.max(g.score, g.p2Score) : g.score;
+        setScore(g.score);
+        setP2Score(g.p2Score);
+        setMaxCombo(g.maxCombo);
+        setCorrectCount(g.correctCount);
+        setAnsweredCount(g.answeredCount);
+        setMistakes([...g.mistakes]);
+        setBestScore((prev) => {
+            const next = Math.max(prev, submitScore);
+            try {
+                localStorage.setItem('preexam_space_quiz_best', String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+        setPhase('gameover');
+        try {
+            if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'GAME_OVER', score: submitScore }, '*');
+            }
+        } catch {
+            // ignore cross-origin postMessage errors
+        }
+
+        // Save score directly to Arcade D1 backend & load top leaderboard
+        (async () => {
+            setScoreSaveStatus('saving');
+            try {
+                await api.post('/arcade/score', { game_id: gameId, score: submitScore });
+                setScoreSaveStatus('saved');
+            } catch (err) {
+                const st = err?.response?.status;
+                setScoreSaveStatus(st === 401 || st === 403 ? 'guest' : 'error');
+            }
+            try {
+                const res = await api.get(`/arcade/${gameId}/leaderboard`);
+                if (res?.data?.success && Array.isArray(res.data.data)) {
+                    setLeaderboard(res.data.data.slice(0, 5));
+                }
+            } catch {
+                // ignore leaderboard fetch errors
+            }
+        })();
+    }, [gameId]);
+
+    const advanceQuestion = useCallback(() => {
+        const g = gameRef.current;
+        if (g.mode === 'solo' && g.lives <= 0) {
+            playSfx('lose');
+            finishGame();
+            return;
+        }
+        const nextIdx = g.qIdx + 1;
+        if (nextIdx >= g.deck.length) {
+            finishGame();
+            return;
+        }
+        g.qIdx = nextIdx;
+        g.lasers = [];
+        setQuestionIndex(nextIdx);
+        setCurrentQuestion(g.deck[nextIdx]);
+        spawnChoiceMeteors(nextIdx, g.width);
+    }, [finishGame, playSfx, spawnChoiceMeteors]);
+
+    const fireLaser = useCallback((owner = 1) => {
+        const g = gameRef.current;
+        if (!g.running || g.roundCooldown > 0) return;
+        if (owner === 2) {
+            if (g.mode !== 'multi' || g.p2ShootCooldown > 0) return;
+            g.p2ShootCooldown = 0.24;
+            g.lasers.push({ x: g.p2X, y: g.p2Y - 34, speed: 740, owner: 2 });
+        } else {
+            if (g.shootCooldown > 0) return;
+            g.shootCooldown = 0.24;
+            g.lasers.push({ x: g.playerX, y: g.playerY - 34, speed: 740, owner: 1 });
+        }
+        playSfx('laser');
+    }, [playSfx]);
+
+    const startGame = useCallback(() => {
+        const deck = shuffleArray(questionPool).slice(0, Math.min(10, questionPool.length));
+        const g = gameRef.current;
+        g.running = true;
+        g.mode = playMode;
+        g.score = 0;
+        g.p2Score = 0;
+        g.lives = 3;
+        g.combo = 0;
+        g.p2Combo = 0;
+        g.maxCombo = 0;
+        g.correctCount = 0;
+        g.answeredCount = 0;
+        g.mistakes = [];
+        g.deck = deck;
+        g.qIdx = 0;
+        g.lasers = [];
+        g.particles = [];
+        g.invulnTimer = 0.8;
+        g.p2InvulnTimer = 0.8;
+        g.shootCooldown = 0;
+        g.p2ShootCooldown = 0;
+        g.roundCooldown = 0;
+        g.playerX = playMode === 'multi' ? g.width * 0.28 : g.width * 0.5;
+        g.playerY = g.height - 62;
+        g.playerTilt = 0;
+        g.p2X = g.width * 0.72;
+        g.p2Y = g.height - 62;
+        g.p2Tilt = 0;
+
+        if (g.bgStars.length === 0) {
+            for (let i = 0; i < 32; i++) {
+                g.bgStars.push({
+                    x: Math.random() * g.width,
+                    y: Math.random() * g.height,
+                    speed: 22 + Math.random() * 55,
+                    scale: 0.25 + Math.random() * 0.55,
+                    phase: Math.random() * Math.PI * 2,
+                });
+            }
+        }
+
+        setScore(0);
+        setP2Score(0);
+        setLives(3);
+        setCombo(0);
+        setMaxCombo(0);
+        setCorrectCount(0);
+        setAnsweredCount(0);
+        setMistakes([]);
+        setFeedback(null);
+        setScoreSaveStatus('idle');
+        setTotalQuestions(deck.length);
+        setQuestionIndex(0);
+        setCurrentQuestion(deck[0]);
+        spawnChoiceMeteors(0, g.width);
+        setPhase('playing');
+    }, [playMode, questionPool, spawnChoiceMeteors]);
+
+    // Keyboard controls
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', ' '].includes(e.key) || e.code === 'Space') {
+                if (gameRef.current.running) e.preventDefault();
+            }
+            keysRef.current[e.code] = true;
+            if (!gameRef.current.running) return;
+            if (gameRef.current.mode === 'multi') {
+                if (e.code === 'Space' || e.code === 'KeyF' || e.code === 'KeyZ') fireLaser(1);
+                if (e.code === 'Enter' || e.code === 'ShiftRight' || e.code === 'Numpad0') fireLaser(2);
+            } else {
+                if (e.code === 'Space' || e.code === 'KeyZ' || e.code === 'Enter') fireLaser(1);
+            }
+        };
+        const onKeyUp = (e) => {
+            keysRef.current[e.code] = false;
+        };
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+        return () => {
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('keyup', onKeyUp);
+        };
+    }, [fireLaser]);
+
+    // Responsive canvas sizing + Main 60 FPS loop
+    useEffect(() => {
+        if (phase !== 'playing') return;
+        const canvas = canvasRef.current;
+        const container = containerRef.current;
+        if (!canvas || !container) return;
+
+        const resize = () => {
+            const rect = container.getBoundingClientRect();
+            const w = Math.max(320, Math.floor(rect.width));
+            const h = Math.max(280, Math.floor(rect.height));
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.floor(w * dpr);
+            canvas.height = Math.floor(h * dpr);
+            const ctx = canvas.getContext('2d');
+            if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const g = gameRef.current;
+            const prevW = g.width || w;
+            g.width = w;
+            g.height = h;
+            g.playerX = Math.max(36, Math.min(w - 36, (g.playerX / prevW) * w));
+            g.playerY = Math.max(h * 0.62, Math.min(h - 52, g.playerY || h - 62));
+        };
+
+        resize();
+        const ro = new ResizeObserver(resize);
+        ro.observe(container);
+
+        let rafId = 0;
+        let lastTs = performance.now();
+
+        const triggerFeedback = (type, text) => {
+            setFeedback({ type, text });
+            setTimeout(() => {
+                setFeedback((curr) => (curr && curr.text === text ? null : curr));
+            }, 1350);
+        };
+
+        const tick = (ts) => {
+            const dt = Math.min(0.05, (ts - lastTs) / 1000);
+            lastTs = ts;
+            const g = gameRef.current;
+            const ctx = canvas.getContext('2d');
+            if (!ctx || !g.running) return;
+
+            g.time += dt;
+            g.bgScroll = (g.bgScroll + 48 * dt) % 256;
+            if (g.invulnTimer > 0) g.invulnTimer = Math.max(0, g.invulnTimer - dt);
+            if (g.p2InvulnTimer > 0) g.p2InvulnTimer = Math.max(0, g.p2InvulnTimer - dt);
+            if (g.shootCooldown > 0) g.shootCooldown = Math.max(0, g.shootCooldown - dt);
+            if (g.p2ShootCooldown > 0) g.p2ShootCooldown = Math.max(0, g.p2ShootCooldown - dt);
+
+            // Background stars
+            for (const bs of g.bgStars) {
+                bs.y += bs.speed * dt;
+                if (bs.y > g.height + 16) {
+                    bs.y = -16;
+                    bs.x = Math.random() * g.width;
+                }
+            }
+
+            // Player 1 movement (WASD in multi, WASD+Arrows in solo, or Touch Drag P1)
+            let dx = 0;
+            let dy = 0;
+            const k = keysRef.current;
+            if (k.KeyA || (g.mode === 'solo' && k.ArrowLeft)) dx -= 1;
+            if (k.KeyD || (g.mode === 'solo' && k.ArrowRight)) dx += 1;
+            if (k.KeyW || (g.mode === 'solo' && k.ArrowUp)) dy -= 1;
+            if (k.KeyS || (g.mode === 'solo' && k.ArrowDown)) dy += 1;
+
+            const speed = 460;
+            if (dx !== 0 || dy !== 0) {
+                const len = Math.hypot(dx, dy);
+                g.playerX += (dx / len) * speed * dt;
+                g.playerY += (dy / len) * speed * dt;
+                g.playerTilt += ((dx / len) * 0.24 - g.playerTilt) * Math.min(1, dt * 14);
+            } else if (pointerDragRef.current.p1.pointerId !== null && pointerDragRef.current.p1.targetX !== null) {
+                const diffX = pointerDragRef.current.p1.targetX - g.playerX;
+                const diffY = pointerDragRef.current.p1.targetY - g.playerY;
+                g.playerX += diffX * Math.min(1, dt * 16);
+                g.playerY += diffY * Math.min(1, dt * 14);
+                const tiltTarget = Math.max(-0.26, Math.min(0.26, diffX * 0.008));
+                g.playerTilt += (tiltTarget - g.playerTilt) * Math.min(1, dt * 14);
+            } else {
+                g.playerTilt += (0 - g.playerTilt) * Math.min(1, dt * 12);
+            }
+
+            g.playerX = Math.max(36, Math.min(g.width - 36, g.playerX));
+            g.playerY = Math.max(g.height * 0.52, Math.min(g.height - 46, g.playerY));
+
+            // Player 2 movement (Arrows or Touch Drag P2 in multi mode)
+            if (g.mode === 'multi') {
+                let dx2 = 0;
+                let dy2 = 0;
+                if (k.ArrowLeft) dx2 -= 1;
+                if (k.ArrowRight) dx2 += 1;
+                if (k.ArrowUp) dy2 -= 1;
+                if (k.ArrowDown) dy2 += 1;
+
+                if (dx2 !== 0 || dy2 !== 0) {
+                    const len2 = Math.hypot(dx2, dy2);
+                    g.p2X += (dx2 / len2) * speed * dt;
+                    g.p2Y += (dy2 / len2) * speed * dt;
+                    g.p2Tilt += ((dx2 / len2) * 0.24 - g.p2Tilt) * Math.min(1, dt * 14);
+                } else if (pointerDragRef.current.p2.pointerId !== null && pointerDragRef.current.p2.targetX !== null) {
+                    const diffX2 = pointerDragRef.current.p2.targetX - g.p2X;
+                    const diffY2 = pointerDragRef.current.p2.targetY - g.p2Y;
+                    g.p2X += diffX2 * Math.min(1, dt * 16);
+                    g.p2Y += diffY2 * Math.min(1, dt * 14);
+                    const tiltTarget2 = Math.max(-0.26, Math.min(0.26, diffX2 * 0.008));
+                    g.p2Tilt += (tiltTarget2 - g.p2Tilt) * Math.min(1, dt * 14);
+                } else {
+                    g.p2Tilt += (0 - g.p2Tilt) * Math.min(1, dt * 12);
+                }
+                g.p2X = Math.max(36, Math.min(g.width - 36, g.p2X));
+                g.p2Y = Math.max(g.height * 0.52, Math.min(g.height - 46, g.p2Y));
+            }
+
+            // Round transition pause
+            if (g.roundCooldown > 0) {
+                g.roundCooldown -= dt;
+                if (g.roundCooldown <= 0) {
+                    advanceQuestion();
+                }
+            } else {
+                // Continuous meteor shower (up to 16 meteors on screen, repeated choices OK!)
+                const q = g.deck[g.qIdx];
+                g.meteorSpawnTimer -= dt;
+                if (g.meteorSpawnTimer <= 0 && g.meteors.length < 16) {
+                    g.meteorSpawnTimer = 0.38 + Math.random() * 0.25;
+                    const pickCorrect = Math.random() < 0.32 && q;
+                    const meta = pickCorrect
+                        ? (CHOICE_META.find((c) => c.key === q.correct_answer) || CHOICE_META[0])
+                        : CHOICE_META[Math.floor(Math.random() * CHOICE_META.length)];
+                    g.meteors.push(makeMeteor(meta, g.width, -40 - Math.random() * 30, g.qIdx));
+                }
+
+                // Question countdown timer
+                g.questionTimer = Math.max(0, g.questionTimer - dt);
+                const secLeft = Math.ceil(g.questionTimer);
+                setTimeLeft((prev) => (prev !== secLeft ? secLeft : prev));
+
+                // Move lasers
+                for (let i = g.lasers.length - 1; i >= 0; i--) {
+                    g.lasers[i].y -= g.lasers[i].speed * dt;
+                    if (g.lasers[i].y < -30) g.lasers.splice(i, 1);
+                }
+
+                // Move meteors & check collisions
+                let roundResolved = false;
+
+                for (let i = g.meteors.length - 1; i >= 0; i--) {
+                    const m = g.meteors[i];
+                    m.y += m.speed * dt;
+                    m.rot += m.rotSpd * dt;
+
+                    if (m.y > g.height + 50) {
+                        g.meteors.splice(i, 1);
+                        continue;
+                    }
+
+                    // Laser hit
+                    for (let j = g.lasers.length - 1; j >= 0; j--) {
+                        const l = g.lasers[j];
+                        if (Math.hypot(l.x - m.x, l.y - m.y) < m.radius + 14) {
+                            g.lasers.splice(j, 1);
+                            g.answeredCount += 1;
+                            const isCorrect = q && m.choiceKey === q.correct_answer;
+
+                            if (isCorrect) {
+                                const owner = l.owner || 1;
+                                g.correctCount += 1;
+                                if (g.mode === 'multi' && owner === 2) {
+                                    g.p2Combo += 1;
+                                    g.maxCombo = Math.max(g.maxCombo, g.p2Combo);
+                                    const pts = 100 + (g.p2Combo - 1) * 25;
+                                    g.p2Score += pts;
+                                    setP2Score(g.p2Score);
+                                    triggerFeedback('correct', `P2 ยิงถูก! +${pts}${g.p2Combo > 1 ? ` (x${g.p2Combo})` : ''}`);
+                                } else {
+                                    g.combo += 1;
+                                    g.maxCombo = Math.max(g.maxCombo, g.combo);
+                                    const pts = 100 + (g.combo - 1) * 25;
+                                    g.score += pts;
+                                    setScore(g.score);
+                                    setCombo(g.combo);
+                                    triggerFeedback(
+                                        'correct',
+                                        `${g.mode === 'multi' ? 'P1 ยิงถูก!' : 'ถูกต้อง!'} +${pts}${g.combo > 1 ? ` (คอมโบ x${g.combo})` : ''}`
+                                    );
+                                }
+                                playSfx('correct');
+                                spawnBurst(m.x, m.y, '#34d399', 26);
+                                g.meteors = [];
+                                g.roundCooldown = 0.65;
+                                roundResolved = true;
+                            } else {
+                                const owner = l.owner || 1;
+                                const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer);
+                                if (g.mode === 'multi') {
+                                    if (owner === 2) {
+                                        g.p2Combo = 0;
+                                        g.p2Score = Math.max(0, g.p2Score - 50);
+                                        g.p2InvulnTimer = 1.2;
+                                        setP2Score(g.p2Score);
+                                    } else {
+                                        g.combo = 0;
+                                        g.score = Math.max(0, g.score - 50);
+                                        g.invulnTimer = 1.2;
+                                        setScore(g.score);
+                                    }
+                                    triggerFeedback('wrong', `P${owner} ยิงผิด (-50)! เฉลย: ข้อ ${correctMeta?.label || q?.correct_answer}`);
+                                } else {
+                                    g.combo = 0;
+                                    g.lives -= 1;
+                                    g.invulnTimer = 1.4;
+                                    setCombo(0);
+                                    setLives(g.lives);
+                                    triggerFeedback('wrong', `ผิด! เฉลยคือข้อ ${correctMeta?.label || q?.correct_answer}`);
+                                }
+                                playSfx('wrong');
+                                spawnBurst(m.x, m.y, '#fb7185', 22);
+                                if (q) {
+                                    g.mistakes.push({
+                                        ...q,
+                                        picked: m.choiceKey,
+                                        reason: 'wrong',
+                                    });
+                                }
+                                g.meteors = [];
+                                g.roundCooldown = 1.05;
+                                roundResolved = true;
+                            }
+                            break;
+                        }
+                    }
+                    if (roundResolved) break;
+                }
+
+                // Check question timeout
+                if (!roundResolved && g.questionTimer <= 0) {
+                    g.answeredCount += 1;
+                    g.combo = 0;
+                    g.lives -= 1;
+                    g.invulnTimer = 1.2;
+                    setCombo(0);
+                    setLives(g.lives);
+                    playSfx('wrong');
+                    const correctMeta = CHOICE_META.find((c) => c.key === q?.correct_answer);
+                    if (q) {
+                        g.mistakes.push({ ...q, picked: null, reason: 'timeout' });
+                    }
+                    triggerFeedback('timeout', `หมดเวลา! เฉลยคือข้อ ${correctMeta?.label || q?.correct_answer}`);
+                    g.meteors = [];
+                    g.roundCooldown = 1.05;
+                }
+            }
+
+            // Update particles
+            for (let i = g.particles.length - 1; i >= 0; i--) {
+                const p = g.particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) g.particles.splice(i, 1);
+            }
+
+            // ── RENDER ──
+            const imgs = imagesRef.current;
+
+            // 1. Tiled scrolling nebula background
+            if (imgs.bg?.complete && imgs.bg.naturalWidth > 0) {
+                const tw = imgs.bg.naturalWidth;
+                const th = imgs.bg.naturalHeight;
+                for (let x = 0; x < g.width + tw; x += tw) {
+                    for (let y = g.bgScroll - th; y < g.height + th; y += th) {
+                        ctx.drawImage(imgs.bg, x, y);
+                    }
+                }
+            } else {
+                ctx.fillStyle = '#130b24';
+                ctx.fillRect(0, 0, g.width, g.height);
+            }
+
+            // Subtle lane guide lines
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+            ctx.lineWidth = 1;
+            for (let lane = 1; lane < 4; lane++) {
+                const lx = (g.width / 4) * lane;
+                ctx.beginPath();
+                ctx.moveTo(lx, 0);
+                ctx.lineTo(lx, g.height);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // 2. Twinkling stars
+            for (const bs of g.bgStars) {
+                const alpha = 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(g.time * 3 + bs.phase));
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                if (imgs.star?.complete && imgs.star.naturalWidth > 0) {
+                    const sw = imgs.star.naturalWidth * bs.scale;
+                    const sh = imgs.star.naturalHeight * bs.scale;
+                    ctx.drawImage(imgs.star, bs.x - sw / 2, bs.y - sh / 2, sw, sh);
+                } else {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(bs.x, bs.y, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            // 3. Lasers
+            for (const l of g.lasers) {
+                const lImg = l.owner === 2 ? imgs.laser2 : imgs.laser;
+                if (lImg?.complete && lImg.naturalWidth > 0) {
+                    const lw = lImg.naturalWidth * 0.85;
+                    const lh = lImg.naturalHeight * 0.85;
+                    ctx.drawImage(lImg, l.x - lw / 2, l.y - lh / 2, lw, lh);
+                } else {
+                    ctx.fillStyle = l.owner === 2 ? '#fb7185' : '#38bdf8';
+                    ctx.fillRect(l.x - 3, l.y - 14, 6, 28);
+                }
+            }
+
+            // 4. Choice Meteors (ก ข ค ง)
+            for (const m of g.meteors) {
+                // Soft colored aura
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.radius + 7, 0, Math.PI * 2);
+                ctx.fillStyle = `${m.color}28`;
+                ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = m.color;
+                ctx.stroke();
+                ctx.restore();
+
+                // Rotating meteor sprite
+                const mImg = imgs[m.spriteKey];
+                ctx.save();
+                ctx.translate(m.x, m.y);
+                ctx.rotate(m.rot);
+                if (mImg?.complete && mImg.naturalWidth > 0) {
+                    const sz = m.radius * 1.95;
+                    ctx.drawImage(mImg, -sz / 2, -sz / 2, sz, sz);
+                } else {
+                    ctx.fillStyle = '#78350f';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, m.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+
+                // Crisp upright choice letter badge (ก / ข / ค / ง)
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, 18, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+                ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = m.color;
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '800 20px "Noto Sans Thai", "Sarabun", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(m.label, m.x, m.y + 1);
+                ctx.restore();
+            }
+
+            // 5. Particles
+            for (const p of g.particles) {
+                const a = Math.max(0, Math.min(1, p.life / p.maxLife));
+                ctx.save();
+                ctx.globalAlpha = a;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size * a, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 6. Player Ship + Engine Thruster + Shield
+            ctx.save();
+            ctx.translate(g.playerX, g.playerY);
+            ctx.rotate(g.playerTilt);
+
+            const fireImg = Math.floor(g.time * 16) % 2 === 0 ? imgs.fire1 : imgs.fire2;
+            if (fireImg?.complete && fireImg.naturalWidth > 0) {
+                ctx.drawImage(fireImg, -9, 22, 18, 28);
+            }
+
+            if (g.invulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
+                ctx.globalAlpha = 0.55;
+            }
+            if (imgs.ship?.complete && imgs.ship.naturalWidth > 0) {
+                ctx.drawImage(imgs.ship, -32, -26, 64, 50);
+            } else {
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.moveTo(0, -24);
+                ctx.lineTo(24, 20);
+                ctx.lineTo(-24, 20);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            if (g.invulnTimer > 0 && imgs.shield?.complete && imgs.shield.naturalWidth > 0) {
+                ctx.globalAlpha = 0.55;
+                ctx.drawImage(imgs.shield, -44, -40, 88, 80);
+            }
+            ctx.restore();
+
+            if (g.mode === 'multi') {
+                // P1 Tag
+                ctx.save();
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = '800 12px "Noto Sans Thai", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('P1', g.playerX, g.playerY + 42);
+                ctx.restore();
+
+                // Player 2 Ship (Red)
+                ctx.save();
+                ctx.translate(g.p2X, g.p2Y);
+                ctx.rotate(g.p2Tilt);
+                if (fireImg?.complete && fireImg.naturalWidth > 0) {
+                    ctx.drawImage(fireImg, -9, 22, 18, 28);
+                }
+                if (g.p2InvulnTimer > 0 && Math.floor(g.time * 14) % 2 === 0) {
+                    ctx.globalAlpha = 0.55;
+                }
+                if (imgs.ship2?.complete && imgs.ship2.naturalWidth > 0) {
+                    ctx.drawImage(imgs.ship2, -32, -26, 64, 50);
+                } else {
+                    ctx.fillStyle = '#fb7185';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -24);
+                    ctx.lineTo(24, 20);
+                    ctx.lineTo(-24, 20);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                ctx.restore();
+
+                ctx.save();
+                ctx.fillStyle = '#fb7185';
+                ctx.font = '800 12px "Noto Sans Thai", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('P2', g.p2X, g.p2Y + 42);
+                ctx.restore();
+            }
+
+            rafId = requestAnimationFrame(tick);
+        };
+
+        rafId = requestAnimationFrame(tick);
+        return () => {
+            cancelAnimationFrame(rafId);
+            ro.disconnect();
+        };
+    }, [phase, advanceQuestion, makeMeteor, playSfx, spawnBurst]);
+
+    // Touch / Pointer Drag Handlers on Canvas (supports multi-touch for 2P!)
+    const handlePointerDown = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const targetY = e.pointerType === 'touch' ? y - 48 : y;
+        const slot = gameRef.current.mode === 'multi' && x >= rect.width * 0.5 ? 'p2' : 'p1';
+        pointerDragRef.current[slot] = { pointerId: e.pointerId, targetX: x, targetY };
+        if (e.pointerType === 'mouse') {
+            fireLaser(slot === 'p2' ? 2 : 1);
+        }
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+    };
+
+    const handlePointerMove = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const targetY = e.pointerType === 'touch' ? y - 48 : y;
+        if (pointerDragRef.current.p1.pointerId === e.pointerId) {
+            pointerDragRef.current.p1.targetX = x;
+            pointerDragRef.current.p1.targetY = targetY;
+        }
+        if (pointerDragRef.current.p2.pointerId === e.pointerId) {
+            pointerDragRef.current.p2.targetX = x;
+            pointerDragRef.current.p2.targetY = targetY;
+        }
+    };
+
+    const handlePointerUp = (e) => {
+        if (pointerDragRef.current.p1.pointerId === e.pointerId) {
+            pointerDragRef.current.p1.pointerId = null;
+        }
+        if (pointerDragRef.current.p2.pointerId === e.pointerId) {
+            pointerDragRef.current.p2.pointerId = null;
+        }
+    };
+
+    const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+    return (
+        <div className="min-h-screen bg-[#0d081d] text-white flex flex-col select-none">
+            {/* Top Navigation Bar */}
+            <header className="bg-slate-950/90 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 z-20">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                        type="button"
+                        onClick={handleExit}
+                        className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
+                        aria-label="กลับหน้าอาเขต"
+                    >
+                        <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
+                    <div className="min-w-0">
+                        <h1 className="font-black text-sm sm:text-lg leading-tight truncate flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                            <span>ยิงช้อยอวกาศ</span>
+                        </h1>
+                        <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+                            {questionSource === 'api' ? 'คลังข้อสอบ PreExam จริง' : 'ชุดข้อสอบตัวอย่าง ก.พ.'}
+                        </p>
+                    </div>
+                </div>
+
+                {/* Live Score & Lives */}
+                <div className="flex items-center gap-2 sm:gap-4">
+                    {phase === 'playing' && playMode === 'solo' && (
+                        <>
+                            <div className="bg-white/10 border border-white/15 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-black text-amber-300">
+                                {score} <span className="text-white/60 font-semibold hidden sm:inline">pts</span>
+                            </div>
+                            {combo > 1 && (
+                                <div className="bg-emerald-500/20 border border-emerald-400/50 rounded-xl px-2 py-1 text-xs font-black text-emerald-300">
+                                    x{combo}
+                                </div>
+                            )}
+                            <div className="flex items-center gap-1" aria-label={`พลังชีวิต ${lives}`}>
+                                {[0, 1, 2].map((i) => (
+                                    <Heart
+                                        key={i}
+                                        className={`w-4 h-4 sm:w-5 sm:h-5 transition-all ${
+                                            i < lives ? 'text-rose-500 fill-rose-500' : 'text-slate-600'
+                                        }`}
+                                    />
+                                ))}
+                            </div>
+                        </>
+                    )}
+                    {phase === 'playing' && playMode === 'multi' && (
+                        <div className="flex items-center gap-2">
+                            <div className="bg-sky-500/20 border border-sky-400/50 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-black text-sky-300">
+                                P1: {score}
+                            </div>
+                            <span className="text-xs text-slate-400 font-black">VS</span>
+                            <div className="bg-rose-500/20 border border-rose-400/50 rounded-xl px-2.5 py-1 text-xs sm:text-sm font-black text-rose-300">
+                                P2: {p2Score}
+                            </div>
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setMuted((m) => !m)}
+                        className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                        aria-label={muted ? 'เปิดเสียง' : 'ปิดเสียง'}
+                    >
+                        {muted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />}
+                    </button>
+                </div>
+            </header>
+
+            {/* ── MENU SCREEN ── */}
+            {phase === 'menu' && (
+                <main className="flex-1 flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.28),_transparent_65%)]">
+                    <div className="w-full max-w-lg bg-slate-900/90 backdrop-blur-xl border border-white/15 rounded-3xl p-6 sm:p-8 shadow-2xl text-center">
+                        <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center shadow-inner">
+                            <img
+                                src={`${ASSET_BASE}/playerShip1_blue.png`}
+                                alt="ยานอวกาศ"
+                                className="w-14 h-14 object-contain drop-shadow-[0_0_12px_rgba(56,189,248,0.65)]"
+                            />
+                        </div>
+                        <h2 className="text-2xl sm:text-3xl font-black text-white mb-2">
+                            ยิงช้อยอวกาศ (Space Quiz)
+                        </h2>
+                        <p className="text-slate-300 text-sm sm:text-base mb-5 leading-relaxed">
+                            อ่านโจทย์ด้านบน แล้วบังคับยานยิงอุกกาบาตตัวเลือก <strong className="text-sky-300">ก</strong>{' '}
+                            <strong className="text-emerald-300">ข</strong>{' '}
+                            <strong className="text-amber-300">ค</strong>{' '}
+                            <strong className="text-rose-300">ง</strong> ที่ถูกต้องก่อนตกถึงพื้น!
+                        </p>
+
+                        {/* Mode Toggle: Solo vs Multiplayer 2P */}
+                        <div className="grid grid-cols-2 gap-2.5 mb-4">
+                            <button
+                                type="button"
+                                onClick={() => setPlayMode('solo')}
+                                className={`py-2.5 px-3 rounded-2xl font-black text-sm border transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                                    playMode === 'solo'
+                                        ? 'bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.25)]'
+                                        : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+                                }`}
+                            >
+                                <User className="w-4 h-4" />
+                                <span>เล่นคนเดียว</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPlayMode('multi')}
+                                className={`py-2.5 px-3 rounded-2xl font-black text-sm border transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                                    playMode === 'multi'
+                                        ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.25)]'
+                                        : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+                                }`}
+                            >
+                                <Users className="w-4 h-4" />
+                                <span>เล่น 2 คน (Battle)</span>
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5 text-left">
+                            {playMode === 'solo' ? (
+                                <>
+                                    <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                                        <div className="flex items-center gap-2 font-bold text-sky-300 text-sm mb-1">
+                                            <Keyboard className="w-4 h-4" /> คอมพิวเตอร์
+                                        </div>
+                                        <p className="text-xs text-slate-300 leading-relaxed">
+                                            เลื่อนยาน: ปุ่มลูกศร / WASD<br />
+                                            ยิงเลเซอร์: Spacebar หรือคลิกซ้าย
+                                        </p>
+                                    </div>
+                                    <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                                        <div className="flex items-center gap-2 font-bold text-emerald-300 text-sm mb-1">
+                                            <Smartphone className="w-4 h-4" /> มือถือ / ทัชสกรีน
+                                        </div>
+                                        <p className="text-xs text-slate-300 leading-relaxed">
+                                            ลากนิ้วบนฉากเพื่อเลื่อนยาน<br />
+                                            กดปุ่ม <strong>ยิง (FIRE)</strong> มุมขวาล่าง
+                                        </p>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="bg-sky-500/10 border border-sky-400/30 rounded-2xl p-3.5">
+                                        <div className="font-bold text-sky-300 text-sm mb-1">ผู้เล่น 1 (ยานสีฟ้า)</div>
+                                        <p className="text-xs text-slate-300 leading-relaxed">
+                                            คอม: <strong>WASD</strong> + ยิง <strong>Space</strong><br />
+                                            ทัช: ลากฝั่งซ้าย + กด <strong>ยิง P1</strong>
+                                        </p>
+                                    </div>
+                                    <div className="bg-rose-500/10 border border-rose-400/30 rounded-2xl p-3.5">
+                                        <div className="font-bold text-rose-300 text-sm mb-1">ผู้เล่น 2 (ยานสีแดง)</div>
+                                        <p className="text-xs text-slate-300 leading-relaxed">
+                                            คอม: <strong>ลูกศร</strong> + ยิง <strong>Enter</strong><br />
+                                            ทัช: ลากฝั่งขวา + กด <strong>ยิง P2</strong>
+                                        </p>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+
+                        {leaderboard.length > 0 && (
+                            <div className="mb-5 text-left bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                                <div className="text-xs font-black text-amber-300 mb-2 flex items-center gap-1.5">
+                                    <Trophy className="w-3.5 h-3.5" /> Scoreboard อันดับสูงสุด
+                                </div>
+                                <div className="space-y-1">
+                                    {leaderboard.slice(0, 3).map((row, idx) => (
+                                        <div key={`${row.display_name || 'u'}-${idx}`} className="flex items-center justify-between text-xs">
+                                            <span className="text-slate-200 truncate">
+                                                #{idx + 1} {row.display_name || 'ผู้เล่นนิรนาม'}
+                                            </span>
+                                            <span className="font-black text-amber-300 shrink-0">{row.score} pts</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {bestScore > 0 && (
+                            <div className="inline-flex items-center gap-1.5 bg-amber-400/15 border border-amber-400/35 text-amber-300 px-3.5 py-1.5 rounded-full text-xs font-bold mb-5">
+                                <Trophy className="w-3.5 h-3.5" /> สถิติสูงสุดของคุณ: {bestScore} คะแนน
+                            </div>
+                        )}
+
+                        <button
+                            type="button"
+                            disabled={loadingQuestions}
+                            onClick={startGame}
+                            className="w-full py-3.5 px-6 rounded-2xl font-black text-base sm:text-lg text-white bg-gradient-to-r from-sky-500 via-indigo-500 to-violet-600 hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_8px_24px_rgba(99,102,241,0.45)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                            {loadingQuestions ? (
+                                <>
+                                    <Loader2 className="w-5 h-5 animate-spin" />
+                                    <span>กำลังเตรียมคลังข้อสอบ...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Play className="w-5 h-5 fill-current" />
+                                    <span>เริ่มภารกิจ ({Math.min(10, questionPool.length)} ข้อ)</span>
+                                </>
+                            )}
+                        </button>
+                    </div>
+                </main>
+            )}
+
+            {/* ── PLAYING SCREEN ── */}
+            {phase === 'playing' && (
+                <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                    {/* Compact Question & Choices HUD */}
+                    {currentQuestion && (
+                        <section className="bg-slate-900/95 border-b border-white/15 px-3 sm:px-5 py-2.5 sm:py-3 z-10 shadow-lg">
+                            <div className="max-w-5xl mx-auto">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-200 bg-indigo-500/25 border border-indigo-400/35 px-2.5 py-0.5 rounded-full">
+                                        ข้อ {questionIndex + 1}/{totalQuestions} • {currentQuestion.subject}
+                                    </span>
+                                    <span
+                                        className={`text-xs font-black px-2.5 py-0.5 rounded-full border ${
+                                            timeLeft <= 5
+                                                ? 'bg-rose-500/25 border-rose-400/60 text-rose-200 animate-pulse'
+                                                : 'bg-white/10 border-white/20 text-amber-200'
+                                        }`}
+                                    >
+                                        ⏱ {timeLeft} วิ
+                                    </span>
+                                </div>
+                                <p className="text-sm sm:text-base font-bold text-white leading-snug mb-2">
+                                    {currentQuestion.question_text}
+                                </p>
+                                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+                                    {CHOICE_META.map((c) => (
+                                        <div
+                                            key={c.key}
+                                            className="flex items-start gap-2 rounded-xl px-2.5 py-1.5 border text-xs sm:text-sm"
+                                            style={{ backgroundColor: c.bg, borderColor: `${c.border}55` }}
+                                        >
+                                            <span
+                                                className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg font-black text-xs flex items-center justify-center shrink-0 mt-0.5 ${c.badgeClass}`}
+                                            >
+                                                {c.label}
+                                            </span>
+                                            <span className="text-white/95 font-medium leading-tight line-clamp-2">
+                                                {currentQuestion.choices[c.key]}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Space Canvas Arena */}
+                    <div ref={containerRef} className="relative flex-1 min-h-[290px] w-full overflow-hidden">
+                        <canvas
+                            ref={canvasRef}
+                            onPointerDown={handlePointerDown}
+                            onPointerMove={handlePointerMove}
+                            onPointerUp={handlePointerUp}
+                            onPointerCancel={handlePointerUp}
+                            className="block w-full h-full touch-none cursor-crosshair"
+                        />
+
+                        {/* Floating Correct / Wrong Feedback Banner */}
+                        {feedback && (
+                            <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-20">
+                                <div
+                                    className={`px-4 py-2 rounded-2xl font-black text-sm sm:text-base shadow-2xl border backdrop-blur-md flex items-center gap-2 whitespace-nowrap ${
+                                        feedback.type === 'correct'
+                                            ? 'bg-emerald-500/90 border-emerald-300 text-white'
+                                            : 'bg-rose-600/90 border-rose-300 text-white'
+                                    }`}
+                                >
+                                    {feedback.type === 'correct' ? (
+                                        <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                    ) : (
+                                        <XCircle className="w-5 h-5 shrink-0" />
+                                    )}
+                                    <span>{feedback.text}</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Touch-friendly FIRE Button(s) */}
+                        {playMode === 'multi' && (
+                            <button
+                                type="button"
+                                onPointerDown={(e) => {
+                                    e.stopPropagation();
+                                    fireLaser(1);
+                                }}
+                                className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 z-20 w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 active:scale-90 border-4 border-white/40 shadow-[0_0_28px_rgba(56,189,248,0.65)] flex flex-col items-center justify-center text-white font-black transition-transform cursor-pointer touch-manipulation"
+                                aria-label="ยิงเลเซอร์ ผู้เล่น 1"
+                            >
+                                <Crosshair className="w-6 h-6" />
+                                <span className="text-[11px] leading-none mt-0.5">ยิง P1</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onPointerDown={(e) => {
+                                e.stopPropagation();
+                                fireLaser(playMode === 'multi' ? 2 : 1);
+                            }}
+                            className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 z-20 w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-500 to-orange-500 active:scale-90 border-4 border-white/40 shadow-[0_0_28px_rgba(244,63,94,0.65)] flex flex-col items-center justify-center text-white font-black transition-transform cursor-pointer touch-manipulation"
+                            aria-label={playMode === 'multi' ? 'ยิงเลเซอร์ ผู้เล่น 2' : 'ยิงเลเซอร์'}
+                        >
+                            <Crosshair className="w-7 h-7" />
+                            <span className="text-[11px] leading-none mt-0.5">{playMode === 'multi' ? 'ยิง P2' : 'ยิง!'}</span>
+                        </button>
+
+                        {/* Subtle touch hint */}
+                        {playMode === 'solo' && (
+                            <div className="pointer-events-none absolute bottom-3 left-3 text-[11px] text-white/55 bg-black/35 backdrop-blur-sm px-2.5 py-1 rounded-lg">
+                                ลากนิ้ว / WASD เพื่อเลื่อน • กดยิง หรือ Space
+                            </div>
+                        )}
+                    </div>
+                </main>
+            )}
+
+            {/* ── GAME OVER / SUMMARY SCREEN ── */}
+            {phase === 'gameover' && (
+                <main className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.22),_transparent_65%)]">
+                    <div className="max-w-2xl mx-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 sm:p-8 shadow-2xl">
+                        <div className="text-center mb-6">
+                            <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center">
+                                <Trophy className="w-9 h-9 text-amber-300" />
+                            </div>
+                            <h2 className="text-2xl sm:text-3xl font-black text-white">
+                                {playMode === 'multi'
+                                    ? score > p2Score
+                                        ? 'ผู้เล่น 1 (สีฟ้า) ชนะ!'
+                                        : p2Score > score
+                                            ? 'ผู้เล่น 2 (สีแดง) ชนะ!'
+                                            : 'เสมอกันสุดมันส์!'
+                                    : lives > 0
+                                        ? 'จบภารกิจสำเร็จ!'
+                                        : 'จบเกม!'}
+                            </h2>
+                            <p className="text-slate-400 text-sm mt-1">
+                                สถิติสูงสุด: <strong className="text-amber-300">{bestScore}</strong> คะแนน
+                            </p>
+                            {scoreSaveStatus === 'saved' && (
+                                <p className="text-emerald-300 text-xs font-bold mt-1.5">
+                                    ✓ บันทึกคะแนนขึ้นตารางอันดับอาเขตแล้ว
+                                </p>
+                            )}
+                            {scoreSaveStatus === 'guest' && (
+                                <p className="text-slate-400 text-xs mt-1.5">
+                                    เข้าสู่ระบบเพื่อบันทึกคะแนนขึ้นตารางอันดับรวม
+                                </p>
+                            )}
+                        </div>
+
+                        {playMode === 'multi' ? (
+                            <div className="grid grid-cols-2 gap-3 mb-6">
+                                <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 text-center">
+                                    <div className="text-xs font-bold text-sky-300">ผู้เล่น 1 (สีฟ้า)</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-white">{score}</div>
+                                </div>
+                                <div className="bg-rose-500/15 border border-rose-400/40 rounded-2xl p-4 text-center">
+                                    <div className="text-xs font-bold text-rose-300">ผู้เล่น 2 (สีแดง)</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-white">{p2Score}</div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-3 gap-3 mb-6">
+                                <div className="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                                    <div className="text-xs text-slate-400">คะแนน</div>
+                                    <div className="text-xl sm:text-2xl font-black text-amber-300">{score}</div>
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                                    <div className="text-xs text-slate-400">ความแม่นยำ</div>
+                                    <div className="text-xl sm:text-2xl font-black text-emerald-300">{accuracy}%</div>
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                                    <div className="text-xs text-slate-400">คอมโบสูงสุด</div>
+                                    <div className="text-xl sm:text-2xl font-black text-sky-300">x{maxCombo}</div>
+                                </div>
+                            </div>
+                        )}
+
+                        {leaderboard.length > 0 && (
+                            <div className="mb-6">
+                                <h3 className="font-black text-sm sm:text-base text-amber-300 mb-2.5 flex items-center gap-1.5">
+                                    <Trophy className="w-4 h-4" /> อันดับคะแนนสูงสุด (Top 5)
+                                </h3>
+                                <div className="space-y-1.5">
+                                    {leaderboard.map((row, idx) => (
+                                        <div
+                                            key={`${row.display_name || 'user'}-${idx}`}
+                                            className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs sm:text-sm"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <span className="w-6 h-6 rounded-lg bg-amber-400/20 text-amber-300 font-black flex items-center justify-center shrink-0">
+                                                    {idx + 1}
+                                                </span>
+                                                <span className="font-bold text-white truncate">
+                                                    {row.display_name || 'ผู้เล่นนิรนาม'}
+                                                </span>
+                                            </div>
+                                            <span className="font-black text-amber-300 shrink-0">{row.score} pts</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {mistakes.length > 0 && (
+                            <div className="mb-6">
+                                <h3 className="font-black text-sm sm:text-base text-rose-300 mb-2.5 flex items-center gap-1.5">
+                                    <XCircle className="w-4 h-4" /> ทบทวนข้อที่พลาด ({mistakes.length} ข้อ)
+                                </h3>
+                                <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                                    {mistakes.map((m, idx) => {
+                                        const correctMeta = CHOICE_META.find((c) => c.key === m.correct_answer);
+                                        return (
+                                            <div key={`${m.id}-${idx}`} className="bg-white/5 border border-white/10 rounded-2xl p-3.5 text-sm">
+                                                <p className="font-bold text-white mb-1">{m.question_text}</p>
+                                                <p className="text-emerald-300 text-xs sm:text-sm font-bold">
+                                                    เฉลย: ข้อ {correctMeta?.label} — {m.choices[m.correct_answer]}
+                                                </p>
+                                                {m.explanation && (
+                                                    <p className="text-slate-300 text-xs mt-1 leading-relaxed">{m.explanation}</p>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={startGame}
+                                className="py-3 px-5 rounded-2xl font-black text-white bg-gradient-to-r from-sky-500 to-indigo-600 hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <RotateCcw className="w-4 h-4" />
+                                <span>เล่นอีกครั้ง</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleExit}
+                                className="py-3 px-5 rounded-2xl font-bold text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <ArrowLeft className="w-4 h-4" />
+                                <span>กลับหน้าอาเขต</span>
+                            </button>
+                        </div>
+                    </div>
+                </main>
+            )}
+        </div>
+    );
+}

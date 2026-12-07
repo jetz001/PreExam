@@ -62,6 +62,7 @@ export function generateStaticParams() {
     { slug: ['profile', 'friends'] },
     { slug: ['profile', 'settings'] },
     { slug: ['arcade'] },
+    { slug: ['arcade', 'space-quiz'] },
     { slug: ['admin', 'arcade'] },
     { slug: ['pricing'] },
     { slug: ['contact'] },

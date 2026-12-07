@@ -19,6 +19,17 @@ import api from '../services/api';
 import AdaptiveLottie from '../components/common/AdaptiveLottie';
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import ArcadeChat from '../components/ArcadeChat';
+import SpaceQuizShooter from './SpaceQuizShooter';
+
+const BUILTIN_SPACE_QUIZ = {
+    id: 'space-quiz-shooter',
+    title: 'ยิงช้อยอวกาศ (Space Quiz Shooter)',
+    description: 'อ่านโจทย์ ก.พ. (ไม่คำนวณ) แล้วบังคับยานยิงอุกกาบาตตัวเลือก ก ข ค ง ให้ทันก่อนหมดเวลา! รองรับทั้งคอมและทัชสกรีนมือถือ',
+    mode: 'solo',
+    thumbnail_url: '/arcade/space-quiz/playerShip1_blue.png',
+    game_url: '/arcade/space-quiz',
+    internal_component: 'space-quiz',
+};
 /* ─────────────────────────────────────────────
    Arcade Selection Page - Dedicated Route
 ───────────────────────────────────────────── */
@@ -135,6 +146,38 @@ export default function Arcade() {
                     <div className="text-white/90 text-sm sm:text-base font-bold text-center">แข่งกับเพื่อน สนุกกว่า!</div>
                 </Link>
             </div>
+
+            {/* Featured Built-in Quiz Mini-Game */}
+            <div className="mt-6">
+                <button
+                    type="button"
+                    onClick={() => setPlayingGame(BUILTIN_SPACE_QUIZ)}
+                    className="w-full group flex flex-col sm:flex-row items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl text-white border-2 border-sky-300/40 bg-gradient-to-r from-indigo-900/90 via-violet-800/90 to-sky-700/90 shadow-[0_8px_0_#312e81,0_18px_32px_rgba(0,0,0,0.3)] hover:-translate-y-1 active:translate-y-1.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 cursor-pointer"
+                >
+                    <div className="flex items-center gap-4 text-left">
+                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                            <img
+                                src="/arcade/space-quiz/playerShip1_blue.png"
+                                alt="ยิงช้อยอวกาศ"
+                                className="w-10 h-10 object-contain"
+                            />
+                        </div>
+                        <div>
+                            <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full mb-1">
+                                NEW • รองรับมือถือ & คอม
+                            </div>
+                            <div className="font-black text-xl sm:text-2xl leading-tight">ยิงช้อยอวกาศ (Space Quiz Shooter)</div>
+                            <div className="text-white/85 text-xs sm:text-sm font-medium mt-0.5">
+                                อ่านโจทย์แล้วบังคับยานยิงอุกกาบาต ก ข ค ง ให้ทันก่อนตก!
+                            </div>
+                        </div>
+                    </div>
+                    <div className="px-4 py-2 rounded-2xl bg-white text-indigo-950 font-black text-sm flex items-center gap-1.5 shrink-0 shadow-md">
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>เล่นเลย</span>
+                    </div>
+                </button>
+            </div>
         </div>
     );
 
@@ -237,6 +280,21 @@ export default function Arcade() {
     );
 
     if (playingGame) {
+        if (
+            playingGame.internal_component === 'space-quiz' ||
+            playingGame.game_url === '/arcade/space-quiz' ||
+            playingGame.id === 'space-quiz-shooter'
+        ) {
+            return (
+                <div className="fixed inset-0 z-[120] bg-[#0d081d] flex flex-col overflow-hidden">
+                    <SpaceQuizShooter
+                        gameId={playingGame.id || 'space-quiz-shooter'}
+                        initialPlayMode={mode === 'multi' ? 'multi' : 'solo'}
+                        onExit={() => setPlayingGame(null)}
+                    />
+                </div>
+            );
+        }
         return (
             <div className="fixed inset-0 z-50 bg-[#1e1b4b] flex flex-col">
                 <div className="bg-slate-950/80 backdrop-blur-md text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-white/15 shadow-lg relative z-10">
