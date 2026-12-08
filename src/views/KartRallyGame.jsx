@@ -512,6 +512,7 @@ export default function KartRallyGame({
     const mountRef = useRef(null);
     const keysRef = useRef({ left: false, right: false, gas: false, drift: false });
     const touchRef = useRef({ left: false, right: false, gas: false, drift: false });
+    const dragSteerRef = useRef({ active: false, pointerId: null, lastX: 0, deltaLane: 0 });
     const actionQueueRef = useRef({ useItem: false });
     const audioRef = useRef({ ctx: null, muted: false });
 
@@ -1208,8 +1209,11 @@ export default function KartRallyGame({
                 }
 
                 const lateralSpeed = inpDrift ? 16.5 : 12.2;
-                player.lane = THREE.MathUtils.clamp(player.lane + steerInput * lateralSpeed * dt, -6.4, 6.4);
-                player.steerAngle += (steerInput * (inpDrift ? 0.38 : 0.22) - player.steerAngle) * Math.min(1, dt * 10);
+                const dragDelta = dragSteerRef.current.deltaLane;
+                dragSteerRef.current.deltaLane = 0;
+                player.lane = THREE.MathUtils.clamp(player.lane + dragDelta + steerInput * lateralSpeed * dt, -6.4, 6.4);
+                const visualSteer = steerInput !== 0 ? steerInput : THREE.MathUtils.clamp(dragDelta * 3.0, -1, 1);
+                player.steerAngle += (visualSteer * (inpDrift ? 0.38 : 0.24) - player.steerAngle) * Math.min(1, dt * 10);
                 player.s += player.speed * dt;
                 state.score += Math.round(player.speed * dt * 0.45);
 
@@ -1473,10 +1477,45 @@ export default function KartRallyGame({
     const rankSuffix = hud.rank === 1 ? '1st' : hud.rank === 2 ? '2nd' : hud.rank === 3 ? '3rd' : `${hud.rank}th`;
     const activeItemMeta = hud.heldItem ? ITEMS_META[hud.heldItem] : null;
 
+    const handleCanvasPointerDown = (e) => {
+        if (hud.finished) return;
+        dragSteerRef.current = {
+            active: true,
+            pointerId: e.pointerId,
+            lastX: e.clientX,
+            deltaLane: 0,
+        };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    };
+
+    const handleCanvasPointerMove = (e) => {
+        const d = dragSteerRef.current;
+        if (!d.active || d.pointerId !== e.pointerId) return;
+        const dx = e.clientX - d.lastX;
+        d.lastX = e.clientX;
+        const spanPx = Math.max(240, (typeof window !== 'undefined' ? window.innerWidth : 400) * 0.55);
+        d.deltaLane += (dx / spanPx) * 12.8;
+    };
+
+    const handleCanvasPointerUp = (e) => {
+        const d = dragSteerRef.current;
+        if (d.pointerId === e.pointerId) {
+            d.active = false;
+            d.pointerId = null;
+        }
+    };
+
     return (
         <div className="relative w-full h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none font-sans">
-            {/* Three.js WebGL Mount */}
-            <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+            {/* Three.js WebGL Mount (Supports Direct Finger Slide Left/Right to Change Lanes) */}
+            <div
+                ref={mountRef}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+                className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing"
+            />
 
             {/* Loading 3D Models Overlay */}
             {loading3D && (
