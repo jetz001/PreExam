@@ -768,7 +768,13 @@ export default function Arcade() {
             <div className="arcade-root">
                 <HomeNavbar />
 
-                <div className="max-w-6xl mx-auto relative z-10 space-y-6">
+                <div
+                    className={`${
+                        activeRoom ? 'max-w-[1440px] grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_370px] gap-6 items-start' : 'max-w-6xl'
+                    } mx-auto relative z-10`}
+                >
+                    {/* ─── MAIN LEFT COLUMN (Never interrupted by Waiting Room) ─── */}
+                    <div className="space-y-6 min-w-0">
                     {/* ─── TOP LOBBY HERO BAR ─── */}
                     <div className="rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-5 sm:p-6 shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                         <div className="flex items-center gap-4 min-w-0">
@@ -820,156 +826,6 @@ export default function Arcade() {
                             </button>
                         </div>
                     </div>
-
-                    {/* ─── ACTIVE WAITING ROOM PANEL (if host or joined) ─── */}
-                    {activeRoom && (() => {
-                        const meta = getGameMeta(activeRoom.game_type);
-                        const isHost = activeRoom.host_id === player.id;
-                        const roster = activeRoom.players || [];
-                        const botCount = roster.filter((p) => p.is_bot).length;
-                        const humanCount = roster.length - botCount;
-
-                        return (
-                            <div className="rounded-3xl overflow-hidden border-2 border-amber-300/70 bg-slate-950/85 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
-                                {/* Game Logo Header Bar */}
-                                <div className={`px-5 py-4 bg-gradient-to-r ${meta.headerGradient} flex flex-wrap items-center justify-between gap-3`}>
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <div className="w-11 h-11 rounded-2xl bg-black/25 border border-white/30 flex items-center justify-center shrink-0">
-                                            {meta.type === 'kart-rally' ? (
-                                                <Flag className="w-6 h-6 text-white" />
-                                            ) : (
-                                                <Rocket className="w-6 h-6 text-white" />
-                                            )}
-                                        </div>
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-2">
-                                                <span className="px-2 py-0.5 rounded-md bg-black/30 text-white text-[11px] font-black tracking-wider">
-                                                    ห้อง #{activeRoom.id}
-                                                </span>
-                                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-black">
-                                                    🟢 รอเริ่มเกม
-                                                </span>
-                                            </div>
-                                            <h2 className="text-xl sm:text-2xl font-black text-white leading-tight truncate mt-0.5">
-                                                {meta.title} • {activeRoom.map_label}
-                                            </h2>
-                                        </div>
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={handleLeaveWaitingRoom}
-                                        className="px-4 py-2 rounded-xl bg-black/30 hover:bg-rose-600 text-white font-bold text-sm border border-white/25 flex items-center gap-1.5 cursor-pointer"
-                                    >
-                                        {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
-                                        <span>{isHost ? 'ปิดห้อง' : 'ออกจากห้อง'}</span>
-                                    </button>
-                                </div>
-
-                                {/* Roster & Controls */}
-                                <div className="p-5 sm:p-6 space-y-5">
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div className="flex items-center gap-3 text-white font-bold text-sm">
-                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-200">
-                                                <User className="w-4 h-4" /> คน {humanCount}
-                                            </span>
-                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/20 border border-amber-400/35 text-amber-200">
-                                                <Bot className="w-4 h-4" /> บอท {botCount}
-                                            </span>
-                                            <span className="text-white/60">
-                                                ({roster.length}/{activeRoom.max_players} ที่นั่ง)
-                                            </span>
-                                        </div>
-
-                                        {isHost && (
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    disabled={actionBusy || roster.length >= activeRoom.max_players}
-                                                    onClick={() => handleBotChange('add')}
-                                                    className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                                                >
-                                                    <Bot className="w-4 h-4" /> + เพิ่มบอท
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={actionBusy || botCount === 0}
-                                                    onClick={() => handleBotChange('remove')}
-                                                    className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                                                >
-                                                    - ลบบอท
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                        {Array.from({ length: activeRoom.max_players }).map((_, idx) => {
-                                            const p = roster[idx];
-                                            if (!p) {
-                                                return (
-                                                    <div
-                                                        key={idx}
-                                                        className="p-3.5 rounded-2xl border-2 border-dashed border-white/15 bg-white/5 text-white/40 font-bold text-sm flex items-center justify-center min-h-[68px]"
-                                                    >
-                                                        ว่าง • รอผู้เล่นหรือบอท
-                                                    </div>
-                                                );
-                                            }
-                                            return (
-                                                <div
-                                                    key={p.id || idx}
-                                                    className={`p-3.5 rounded-2xl border-2 flex items-center gap-3 ${
-                                                        p.is_bot
-                                                            ? 'bg-amber-500/10 border-amber-400/35'
-                                                            : 'bg-sky-500/15 border-sky-400/45'
-                                                    }`}
-                                                >
-                                                    <div
-                                                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-black ${
-                                                            p.is_bot ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'
-                                                        }`}
-                                                    >
-                                                        {p.is_bot ? <Bot className="w-5 h-5" /> : <User className="w-5 h-5" />}
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <div className="font-black text-white text-sm truncate flex items-center gap-1.5">
-                                                            <span>{p.name}</span>
-                                                            {p.id === activeRoom.host_id && (
-                                                                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                                                            )}
-                                                        </div>
-                                                        <div className="text-[11px] font-bold text-white/70">
-                                                            {p.is_bot ? 'AI Bot' : p.id === activeRoom.host_id ? 'หัวหน้าห้อง' : 'ผู้เล่น'}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-
-                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-white/10">
-                                        <p className="text-xs sm:text-sm text-indigo-200/85 font-semibold">
-                                            {isHost
-                                                ? 'กดปุ่ม "เริ่มเกมเลย!" เมื่อพร้อม สถานะห้องในล็อบบี้จะเปลี่ยนเป็นกำลังแข่งทันที'
-                                                : 'รอหัวหน้าห้องกดเริ่มเกม ระบบจะพาเข้าเกมอัตโนมัติ'}
-                                        </p>
-                                        {isHost && (
-                                            <button
-                                                type="button"
-                                                disabled={actionBusy}
-                                                onClick={handleStartRoom}
-                                                className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_6px_0_#065f46] active:translate-y-1 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                                            >
-                                                {actionBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
-                                                <span>เริ่มเกมเลย!</span>
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })()}
 
                     {/* ─── STEAM-STYLE FEATURED GAME BANNER (Pure Showcase) ─── */}
                     <SteamArcadeBanner />
@@ -1155,6 +1011,160 @@ export default function Arcade() {
                             </div>
                         )}
                     </div>
+                    </div>
+
+                    {/* ─── RIGHT SIDEBAR: WAITING ROOM PANEL (Docked on Right, never interrupts middle) ─── */}
+                    {activeRoom && (() => {
+                        const meta = getGameMeta(activeRoom.game_type);
+                        const isHost = activeRoom.host_id === player.id;
+                        const roster = activeRoom.players || [];
+                        const botCount = roster.filter((p) => p.is_bot).length;
+                        const humanCount = roster.length - botCount;
+
+                        return (
+                            <aside className="xl:sticky xl:top-24 rounded-3xl overflow-hidden border-2 border-amber-300/70 bg-slate-950/90 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.65)] order-first xl:order-last">
+                                {/* Game Logo Header Bar */}
+                                <div className={`p-4 bg-gradient-to-r ${meta.headerGradient} space-y-2`}>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="px-2 py-0.5 rounded-md bg-black/30 text-white text-[11px] font-black tracking-wider">
+                                                ห้อง #{activeRoom.id}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[11px] font-black">
+                                                🟢 รอเริ่มเกม
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleLeaveWaitingRoom}
+                                            className="px-2.5 py-1 rounded-lg bg-black/35 hover:bg-rose-600 text-white font-bold text-xs border border-white/25 flex items-center gap-1 cursor-pointer shrink-0"
+                                        >
+                                            {isHost ? <Trash2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
+                                            <span>{isHost ? 'ปิดห้อง' : 'ออก'}</span>
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-9 h-9 rounded-xl bg-black/25 border border-white/30 flex items-center justify-center shrink-0">
+                                            {meta.type === 'kart-rally' ? (
+                                                <Flag className="w-5 h-5 text-white" />
+                                            ) : (
+                                                <Rocket className="w-5 h-5 text-white" />
+                                            )}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <h2 className="text-base sm:text-lg font-black text-white leading-tight truncate">
+                                                {meta.title}
+                                            </h2>
+                                            <p className="text-white/90 text-xs font-bold truncate">
+                                                {activeRoom.map_label}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Roster & Controls */}
+                                <div className="p-4 space-y-4">
+                                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200">
+                                                <User className="w-3.5 h-3.5" /> คน {humanCount}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/35 text-amber-200">
+                                                <Bot className="w-3.5 h-3.5" /> บอท {botCount}
+                                            </span>
+                                        </div>
+                                        <span className="text-white/60">
+                                            {roster.length}/{activeRoom.max_players} ที่นั่ง
+                                        </span>
+                                    </div>
+
+                                    {isHost && (
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy || roster.length >= activeRoom.max_players}
+                                                onClick={() => handleBotChange('add')}
+                                                className="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                                            >
+                                                <Bot className="w-3.5 h-3.5" /> + เพิ่มบอท
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy || botCount === 0}
+                                                onClick={() => handleBotChange('remove')}
+                                                className="py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-black text-xs flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                                            >
+                                                - ลบบอท
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    <div className="space-y-2">
+                                        {Array.from({ length: activeRoom.max_players }).map((_, idx) => {
+                                            const p = roster[idx];
+                                            if (!p) {
+                                                return (
+                                                    <div
+                                                        key={idx}
+                                                        className="p-2.5 rounded-xl border border-dashed border-white/15 bg-white/5 text-white/40 font-bold text-xs flex items-center justify-center"
+                                                    >
+                                                        ว่าง • รอผู้เล่นหรือบอท
+                                                    </div>
+                                                );
+                                            }
+                                            return (
+                                                <div
+                                                    key={p.id || idx}
+                                                    className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
+                                                        p.is_bot
+                                                            ? 'bg-amber-500/10 border-amber-400/35'
+                                                            : 'bg-sky-500/15 border-sky-400/45'
+                                                    }`}
+                                                >
+                                                    <div
+                                                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 font-black ${
+                                                            p.is_bot ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'
+                                                        }`}
+                                                    >
+                                                        {p.is_bot ? <Bot className="w-4 h-4" /> : <User className="w-4 h-4" />}
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="font-black text-white text-sm truncate flex items-center gap-1.5">
+                                                            <span>{p.name}</span>
+                                                            {p.id === activeRoom.host_id && (
+                                                                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[11px] font-bold text-white/65">
+                                                            {p.is_bot ? 'AI Bot' : p.id === activeRoom.host_id ? 'หัวหน้าห้อง' : 'ผู้เล่น'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div className="pt-2 border-t border-white/10 space-y-2.5">
+                                        {isHost ? (
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={handleStartRoom}
+                                                className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_5px_0_#065f46] active:translate-y-1 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                            >
+                                                {actionBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
+                                                <span>เริ่มเกมเลย!</span>
+                                            </button>
+                                        ) : (
+                                            <p className="text-xs text-center text-indigo-200/85 font-semibold">
+                                                รอหัวหน้าห้องกดเริ่มเกม ระบบจะพาเข้าเกมอัตโนมัติ
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            </aside>
+                        );
+                    })()}
                 </div>
 
                 <ArcadeChat />
