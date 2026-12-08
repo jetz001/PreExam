@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ChevronLeft, ChevronRight, TrendingUp } from 'lucide-react';
-import { KART_COLOR_THEMES, styleKartGlbModel, buildDisneyDriver3D } from '../utils/kartBuilder3D';
+import { KART_COLOR_THEMES, styleKartGlbModel, mountDriverGlb } from '../utils/kartBuilder3D';
 
 /* ─────────────────────────────────────────────
    Real 3D Three.js Diorama Cover for Kart GP
@@ -125,35 +125,42 @@ function Kart3DHeroArt({ variant = 0 }) {
         scene.add(kartsGroup);
 
         const load = (p) => new Promise((res) => loader.load(`/arcade/kart-gp/${p}`, (g) => res(g.scene), undefined, () => res(null)));
+        const loadFull = (p) => new Promise((res) => loader.load(`/arcade/kart-gp/${p}`, (g) => res(g), undefined, () => res(null)));
+        const mixers = [];
 
         (async () => {
-            const [k1, k2, k3, tree, banner] = await Promise.all([
+            const [k1, k2, k3, d1, d2, d3, tree, banner] = await Promise.all([
                 load('models/karts/kart-oobi.glb'),
                 load('models/karts/kart-oodi.glb'),
                 load('models/karts/kart-ooli.glb'),
+                loadFull(KART_COLOR_THEMES[0].driverGlb),
+                loadFull(KART_COLOR_THEMES[1].driverGlb),
+                loadFull(KART_COLOR_THEMES[2].driverGlb),
                 load('models/city/tree-large.glb'),
                 load('models/fantasy/banner-red.glb'),
             ]);
             if (disposed) return;
 
-            const mountStyledKart = (glb, theme, scale, pos, rotY) => {
+            const mountStyledKart = (glb, driverGltf, theme, scale, pos, rotY) => {
                 if (!glb) return;
                 const holder = new THREE.Group();
                 const body = styleKartGlbModel(glb, theme);
                 body.scale.setScalar(scale);
                 body.rotation.y = Math.PI;
                 holder.add(body);
-                const driver = buildDisneyDriver3D(theme);
-                driver.scale.setScalar(scale * 0.72);
-                holder.add(driver);
+                const mounted = mountDriverGlb(driverGltf, scale);
+                if (mounted) {
+                    holder.add(mounted.driverScene);
+                    if (mounted.mixer) mixers.push(mounted.mixer);
+                }
                 holder.position.set(pos[0], pos[1], pos[2]);
                 holder.rotation.y = rotY;
                 kartsGroup.add(holder);
             };
 
-            mountStyledKart(k1, KART_COLOR_THEMES[0], 1.7, [0.2, 0.05, 1.4], -0.14); // Red Hero
-            mountStyledKart(k2, KART_COLOR_THEMES[1], 1.5, [-2.9, 0.05, -2.5], 0.1); // Green Rival
-            mountStyledKart(k3, KART_COLOR_THEMES[2], 1.5, [3.0, 0.05, -4.2], -0.12); // Blue Rival
+            mountStyledKart(k1, d1, KART_COLOR_THEMES[0], 1.7, [0.2, 0.05, 1.4], -0.14); // Red Hero
+            mountStyledKart(k2, d2, KART_COLOR_THEMES[1], 1.5, [-2.9, 0.05, -2.5], 0.1); // Green Rival
+            mountStyledKart(k3, d3, KART_COLOR_THEMES[2], 1.5, [3.0, 0.05, -4.2], -0.12); // Blue Rival
             if (tree) {
                 for (let z = -34; z <= 4; z += 8) {
                     const tL = tree.clone();
@@ -182,9 +189,13 @@ function Kart3DHeroArt({ variant = 0 }) {
         // Very gentle Steam showcase camera sway
         let raf = 0;
         const start = performance.now();
+        let lastNow = start;
         const tick = (now) => {
             if (disposed) return;
             raf = requestAnimationFrame(tick);
+            const dt = Math.min(0.05, (now - lastNow) / 1000);
+            lastNow = now;
+            for (const m of mixers) m.update(dt);
             const t = (now - start) / 1000;
             camera.position.x = Math.sin(t * 0.45) * 1.1;
             camera.position.y = 3.0 + Math.sin(t * 0.7) * 0.15;

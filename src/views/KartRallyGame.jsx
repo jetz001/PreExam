@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import examService from '../services/examService';
 import api from '../services/api';
-import { KART_COLOR_THEMES, styleKartGlbModel, buildDisneyDriver3D } from '../utils/kartBuilder3D';
+import { KART_COLOR_THEMES, styleKartGlbModel, mountDriverGlb } from '../utils/kartBuilder3D';
 
 /* ─────────────────────────────────────────────
    Exported Course / Map Definitions
@@ -782,26 +782,25 @@ export default function KartRallyGame({
         buildArch(16, 'START GP');
         buildArch(mapCfg.trackLength, 'FINISH!');
 
-        // 3-Strip Glowing Boost Pads
+        // Glowing Boost Pads (spaced out, single pad per spot, alternating lanes)
         const boostTex = createBoostTexture();
         const boostPads = [];
         const boostMat = new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.95 });
-        for (let s = 140; s < mapCfg.trackLength - 140; s += 260) {
-            const lane = ((s / 260) % 2 === 0 ? -3.4 : 3.4);
-            for (let p = 0; p < 3; p++) {
-                const ps = s + p * 6.5;
-                const { pos, right, tangent } = getTrackFrame(ps);
-                const pad = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 5.2), boostMat);
-                pad.rotation.x = -Math.PI / 2;
-                const holder = new THREE.Group();
-                holder.add(pad);
-                holder.position.copy(pos).addScaledVector(right, lane);
-                holder.position.y += 0.14;
-                const m = new THREE.Matrix4().makeBasis(right, new THREE.Vector3(0, 1, 0), tangent.clone().negate());
-                holder.quaternion.setFromRotationMatrix(m);
-                scene.add(holder);
-                if (p === 0) boostPads.push({ s: ps, lane, cooldown: 0 });
-            }
+        let boostIdx = 0;
+        for (let s = 280; s < mapCfg.trackLength - 240; s += 580) {
+            const lane = boostIdx % 2 === 0 ? -3.4 : 3.4;
+            boostIdx += 1;
+            const { pos, right, tangent } = getTrackFrame(s);
+            const pad = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 6.4), boostMat);
+            pad.rotation.x = -Math.PI / 2;
+            const holder = new THREE.Group();
+            holder.add(pad);
+            holder.position.copy(pos).addScaledVector(right, lane);
+            holder.position.y += 0.14;
+            const m = new THREE.Matrix4().makeBasis(right, new THREE.Vector3(0, 1, 0), tangent.clone().negate());
+            holder.quaternion.setFromRotationMatrix(m);
+            scene.add(holder);
+            boostPads.push({ s, lane, cooldown: 0 });
         }
 
         // Rotating 3D ? Item Boxes
@@ -838,10 +837,6 @@ export default function KartRallyGame({
         const karts = activeNames.map((name, idx) => {
             const theme = KART_THEMES[idx % KART_THEMES.length];
             const root = new THREE.Group();
-
-            // Cute Disney 3D Driver
-            const driver = buildDisneyDriver3D(theme);
-            root.add(driver);
 
             // Temporary sleek 3D kart body until GLB finishes loading
             const fallbackBody = new THREE.Group();
@@ -1027,9 +1022,20 @@ export default function KartRallyGame({
                 );
             });
 
+        const loadGlbFull = (relPath) =>
+            new Promise((resolve) => {
+                loader.load(
+                    `${ASSET_ROOT}/${relPath}`,
+                    (gltf) => resolve(gltf),
+                    undefined,
+                    () => resolve(null)
+                );
+            });
+
         (async () => {
             const [
                 kartModels,
+                driverModels,
                 treeLarge,
                 treeSmall,
                 buildingA,
@@ -1042,6 +1048,7 @@ export default function KartRallyGame({
                 cone,
             ] = await Promise.all([
                 Promise.all(karts.map((k) => loadGlb(k.theme.glb))),
+                Promise.all(karts.map((k) => loadGlbFull(k.theme.driverGlb))),
                 loadGlb('models/city/tree-large.glb'),
                 loadGlb('models/city/tree-small.glb'),
                 loadGlb('models/city/building-type-a.glb'),
@@ -1056,7 +1063,7 @@ export default function KartRallyGame({
 
             if (disposed) return;
 
-            // Attach loaded 3D Kart GLB models (strip default white-ball character + distinct paint per kart)
+            // Attach loaded 3D Kart GLB models + Cute Kenney Mini Character GLB Drivers
             karts.forEach((k, idx) => {
                 const glb = kartModels[idx];
                 if (glb) {
@@ -1065,6 +1072,14 @@ export default function KartRallyGame({
                     model.rotation.y = Math.PI; // face forward (-Z)
                     k.root.remove(k.fallbackBody);
                     k.root.add(model);
+                }
+                const driverGltf = driverModels[idx];
+                if (driverGltf) {
+                    const mounted = mountDriverGlb(driverGltf, 1.35);
+                    if (mounted) {
+                        k.root.add(mounted.driverScene);
+                        k.driverMixer = mounted.mixer;
+                    }
                 }
             });
 
@@ -1359,6 +1374,9 @@ export default function KartRallyGame({
                 k.root.rotateY(-k.steerAngle);
                 if (k.stunTimer > 0) {
                     k.root.rotateY(k.stunTimer * 12);
+                }
+                if (k.driverMixer) {
+                    k.driverMixer.update(dt);
                 }
                 k.flame.visible = k.boostTimer > 0;
                 if (k.flame.visible) {
