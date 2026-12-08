@@ -28,7 +28,7 @@ import api from '../services/api';
 import ArcadeChat from '../components/ArcadeChat';
 import SpaceQuizShooter from './SpaceQuizShooter';
 import KartRallyGame, { KART_MAPS } from './KartRallyGame';
-import ArcadeGameBanner from '../components/ArcadeGameBanner';
+import SteamArcadeBanner from '../components/SteamArcadeBanner';
 
 /* ─────────────────────────────────────────────
    Game Catalog & Map Definitions
@@ -740,6 +740,15 @@ export default function Arcade() {
                             </button>
                             <button
                                 type="button"
+                                onClick={() => fetchLeaderboard(ARCADE_CATALOG['kart-rally'])}
+                                className="px-4 py-3 rounded-2xl bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 font-bold text-sm border border-amber-300/35 flex items-center gap-2 cursor-pointer"
+                                title="ดูอันดับคะแนน"
+                            >
+                                <Trophy className="w-4 h-4" />
+                                <span className="hidden sm:inline">อันดับ</span>
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => fetchRooms(false)}
                                 className="px-4 py-3 rounded-2xl bg-white/12 hover:bg-white/20 text-white font-bold text-sm border border-white/20 flex items-center gap-2 cursor-pointer"
                                 title="รีเฟรชรายการห้อง"
@@ -900,79 +909,8 @@ export default function Arcade() {
                         );
                     })()}
 
-                    {/* ─── QUICK GAME CARDS WITH LIVE ANIMATED JS BANNERS ─── */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {Object.values(ARCADE_CATALOG).map((g) => (
-                            <div
-                                key={g.type}
-                                className={`group rounded-3xl overflow-hidden border-2 ${g.borderAccent} bg-slate-950/75 backdrop-blur-md shadow-2xl flex flex-col transition-transform hover:-translate-y-0.5`}
-                            >
-                                {/* Animated JS Canvas Hero Banner */}
-                                <div className="relative h-36 sm:h-40 w-full overflow-hidden">
-                                    <ArcadeGameBanner gameType={g.type} />
-                                    {/* Smooth dark vignette so title & controls pop sharply */}
-                                    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/40 to-transparent pointer-events-none" />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/30 pointer-events-none" />
-
-                                    <div className="absolute inset-0 p-4 sm:p-5 flex flex-col justify-between">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/50 border border-white/25 text-amber-200 text-[10px] font-black tracking-widest uppercase backdrop-blur-md">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                                {g.badgeText}
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() => fetchLeaderboard(g)}
-                                                className="px-3 py-1.5 rounded-xl bg-slate-950/70 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0 backdrop-blur-md transition-colors"
-                                            >
-                                                <Trophy className="w-3.5 h-3.5" />
-                                                <span>อันดับ</span>
-                                            </button>
-                                        </div>
-
-                                        <div className="flex items-center gap-3 min-w-0">
-                                            <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${g.headerGradient} border border-white/40 flex items-center justify-center shrink-0 shadow-lg`}>
-                                                {g.type === 'kart-rally' ? (
-                                                    <Flag className="w-6 h-6 text-white" />
-                                                ) : (
-                                                    <Rocket className="w-6 h-6 text-white" />
-                                                )}
-                                            </div>
-                                            <div className="min-w-0">
-                                                <h2 className="text-xl sm:text-2xl font-black text-white leading-tight truncate drop-shadow-md">
-                                                    {g.title}
-                                                </h2>
-                                                <p className="text-white/85 font-bold text-xs sm:text-sm truncate drop-shadow">
-                                                    {g.subtitle}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-950/80 border-t border-white/10">
-                                    <div className="flex flex-wrap gap-1.5 min-w-0">
-                                        {g.maps.map((m) => (
-                                            <span
-                                                key={m.id}
-                                                className="px-2.5 py-1 rounded-full bg-white/10 text-white/85 text-xs font-bold border border-white/15"
-                                            >
-                                                {m.label}
-                                            </span>
-                                        ))}
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => openCreateModal(g.type)}
-                                        className="px-4 py-2.5 rounded-xl bg-white text-slate-950 hover:bg-amber-300 font-black text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer shrink-0 transition-colors"
-                                    >
-                                        <Plus className="w-4 h-4" strokeWidth={3} />
-                                        <span>สร้างห้องนี้</span>
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
+                    {/* ─── STEAM-STYLE FEATURED GAME BANNER (Pure Showcase) ─── */}
+                    <SteamArcadeBanner />
 
                     {/* ─── LIVE LOBBY ROOMS LIST ─── */}
                     <div className="rounded-3xl bg-white/8 backdrop-blur-xl border border-white/15 p-5 sm:p-6 shadow-2xl">
