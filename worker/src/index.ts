@@ -3131,6 +3131,134 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
           return json({ success: true, data: games });
         }
 
+        // /api/arcade/rooms (Unified Live Lobby: list, create, join, bots, start, finish/delete)
+        if (url.pathname === "/api/arcade/rooms" && request.method === "GET") {
+          try {
+            const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+            await env.DB.prepare("DELETE FROM arcade_rooms WHERE updated_at < ?").bind(cutoff).run();
+            const { results } = await env.DB.prepare(
+              "SELECT * FROM arcade_rooms ORDER BY CASE status WHEN 'waiting' THEN 0 ELSE 1 END, created_at DESC LIMIT 30"
+            ).all();
+            const rooms = (results || []).map((r: any) => ({
+              ...r,
+              players: (() => { try { return JSON.parse(r.players_json || "[]"); } catch { return []; } })(),
+            }));
+            return json({ success: true, data: rooms });
+          } catch (e: any) {
+            return json({ success: true, data: [] });
+          }
+        }
+
+        if (url.pathname === "/api/arcade/rooms" && request.method === "POST") {
+          const body = (await readJson(request)) as any;
+          if (!body || !body.game_type || !body.map_id) {
+            return json({ success: false, message: "Invalid room parameters" }, { status: 400 });
+          }
+          const id = globalThis.crypto.randomUUID().slice(0, 8).toUpperCase();
+          const now = new Date().toISOString();
+          const hostId = String(body.host_id || globalThis.crypto.randomUUID());
+          const hostName = String(body.host_name || "ผู้เล่น").slice(0, 24);
+          const maxPlayers = Math.max(2, Math.min(4, Number(body.max_players) || 4));
+          const botCount = Math.max(0, Math.min(maxPlayers - 1, Number(body.bot_count) || 0));
+          const botNames = ["MILO", "LUNA", "BRUNO"];
+          const players: any[] = [{ id: hostId, name: hostName, is_bot: false, is_host: true }];
+          for (let i = 0; i < botCount; i++) {
+            players.push({ id: `bot-${i + 1}`, name: botNames[i % botNames.length], is_bot: true, is_host: false });
+          }
+          await env.DB.prepare(
+            "INSERT INTO arcade_rooms (id, game_type, game_title, map_id, map_label, host_id, host_name, status, max_players, players_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)"
+          ).bind(
+            id,
+            String(body.game_type),
+            String(body.game_title || body.game_type),
+            String(body.map_id),
+            String(body.map_label || body.map_id),
+            hostId,
+            hostName,
+            maxPlayers,
+            JSON.stringify(players),
+            now,
+            now
+          ).run();
+          return json({
+            success: true,
+            data: {
+              id,
+              game_type: String(body.game_type),
+              game_title: String(body.game_title || body.game_type),
+              map_id: String(body.map_id),
+              map_label: String(body.map_label || body.map_id),
+              host_id: hostId,
+              host_name: hostName,
+              status: "waiting",
+              max_players: maxPlayers,
+              players,
+              created_at: now,
+              updated_at: now,
+            },
+          });
+        }
+
+        const roomActionMatch = url.pathname.match(/^\/api\/arcade\/rooms\/([a-zA-Z0-9_-]+)(?:\/(join|bots|start|finish))?$/);
+        if (roomActionMatch) {
+          const roomId = roomActionMatch[1];
+          const action = roomActionMatch[2] || "";
+          const row = await env.DB.prepare("SELECT * FROM arcade_rooms WHERE id = ?").bind(roomId).first<any>();
+
+          if (request.method === "DELETE" || (request.method === "POST" && action === "finish")) {
+            await env.DB.prepare("DELETE FROM arcade_rooms WHERE id = ?").bind(roomId).run();
+            return json({ success: true, deleted: true });
+          }
+          if (!row) {
+            return json({ success: false, message: "Room not found" }, { status: 404 });
+          }
+          let players: any[] = [];
+          try { players = JSON.parse(row.players_json || "[]"); } catch { players = []; }
+          const now = new Date().toISOString();
+
+          if (request.method === "GET" && action === "") {
+            return json({ success: true, data: { ...row, players } });
+          }
+          if (request.method === "POST" && action === "join") {
+            if (row.status !== "waiting") {
+              return json({ success: false, message: "เกมเริ่มไปแล้ว" }, { status: 409 });
+            }
+            const body = (await readJson(request)) as any;
+            const pid = String(body?.player_id || globalThis.crypto.randomUUID());
+            const pname = String(body?.player_name || "ผู้เล่น").slice(0, 24);
+            if (!players.some((p: any) => p.id === pid)) {
+              if (players.length >= Number(row.max_players || 4)) {
+                const botIdx = players.findIndex((p: any) => p.is_bot);
+                if (botIdx >= 0) players.splice(botIdx, 1);
+                else return json({ success: false, message: "ห้องเต็มแล้ว" }, { status: 409 });
+              }
+              players.push({ id: pid, name: pname, is_bot: false, is_host: false });
+              await env.DB.prepare("UPDATE arcade_rooms SET players_json = ?, updated_at = ? WHERE id = ?")
+                .bind(JSON.stringify(players), now, roomId).run();
+            }
+            return json({ success: true, data: { ...row, players, updated_at: now } });
+          }
+          if (request.method === "POST" && action === "bots") {
+            const body = (await readJson(request)) as any;
+            const botNames = ["MILO", "LUNA", "BRUNO"];
+            if (body?.op === "remove") {
+              const idx = players.map((p: any) => p.is_bot).lastIndexOf(true);
+              if (idx >= 0) players.splice(idx, 1);
+            } else if (players.length < Number(row.max_players || 4)) {
+              const botNum = players.filter((p: any) => p.is_bot).length;
+              players.push({ id: `bot-${Date.now()}-${botNum}`, name: botNames[botNum % botNames.length], is_bot: true, is_host: false });
+            }
+            await env.DB.prepare("UPDATE arcade_rooms SET players_json = ?, updated_at = ? WHERE id = ?")
+              .bind(JSON.stringify(players), now, roomId).run();
+            return json({ success: true, data: { ...row, players, updated_at: now } });
+          }
+          if (request.method === "POST" && action === "start") {
+            await env.DB.prepare("UPDATE arcade_rooms SET status = 'playing', updated_at = ? WHERE id = ?")
+              .bind(now, roomId).run();
+            return json({ success: true, data: { ...row, status: "playing", players, updated_at: now } });
+          }
+        }
+
         // /api/arcade/score (POST)
         if (url.pathname === "/api/arcade/score" && request.method === "POST") {
           const auth = await requireAuthUserId(request, env);

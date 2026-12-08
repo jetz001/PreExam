@@ -1,10 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+'use client';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Gamepad2,
-    User,
-    Users,
-    ArrowLeft,
     Trophy,
     Play,
     X,
@@ -12,64 +9,378 @@ import {
     Medal,
     Award,
     Loader2,
-    Sparkles
+    Plus,
+    RefreshCw,
+    Bot,
+    User,
+    Users,
+    Flag,
+    Rocket,
+    MapPin,
+    Trash2,
+    LogOut,
+    Sparkles,
+    Radio,
+    CheckCircle2,
 } from 'lucide-react';
 import HomeNavbar from '../components/HomeNavbar';
 import api from '../services/api';
-import AdaptiveLottie from '../components/common/AdaptiveLottie';
-import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import ArcadeChat from '../components/ArcadeChat';
 import SpaceQuizShooter from './SpaceQuizShooter';
+import KartRallyGame, { KART_MAPS } from './KartRallyGame';
+
 /* ─────────────────────────────────────────────
-   Arcade Selection Page - Dedicated Route
+   Game Catalog & Map Definitions
 ───────────────────────────────────────────── */
+const ARCADE_CATALOG = {
+    'kart-rally': {
+        type: 'kart-rally',
+        gameId: 'kart-rally-gp',
+        title: 'PreExam Kart GP',
+        shortTitle: 'Kart GP',
+        subtitle: 'ซิ่ง 3D ตอบคำถาม ก.พ. ป้ายบูสท์ & ฟ้าผ่า',
+        badgeText: 'KART RACING',
+        maxPlayers: 4,
+        defaultBots: 3,
+        headerGradient: 'from-rose-600 via-orange-500 to-amber-500',
+        borderAccent: 'border-amber-400/50',
+        glowColor: 'rgba(249, 115, 22, 0.35)',
+        maps: KART_MAPS.map((m) => ({
+            id: m.id,
+            label: `${m.label} (${m.duration} วิ)`,
+            desc: m.desc,
+            duration: m.duration,
+        })),
+    },
+    'space-quiz': {
+        type: 'space-quiz',
+        gameId: 'space-quiz-shooter',
+        title: 'Space Quiz Shooter',
+        shortTitle: 'Space Quiz',
+        subtitle: 'ยิงอุกกาบาตคำตอบ ก.พ. เก็บคอมโบทะลุจักรวาล',
+        badgeText: 'SPACE SHOOTER',
+        maxPlayers: 4,
+        defaultBots: 0,
+        headerGradient: 'from-indigo-600 via-violet-600 to-cyan-500',
+        borderAccent: 'border-cyan-400/50',
+        glowColor: 'rgba(56, 189, 248, 0.35)',
+        maps: [
+            { id: 'standard-10', label: 'ตะลุยอวกาศ 10 ข้อ', desc: 'รอบมาตรฐาน รวดเร็วทันใจ', questionLimit: 10, playMode: 'solo' },
+            { id: 'marathon-20', label: 'มาราธอน 20 ข้อ', desc: 'จัดเต็มคลังข้อสอบ เก็บแต้มยาวๆ', questionLimit: 20, playMode: 'solo' },
+            { id: 'battle-2p', label: 'ดวล 2P บนจอเดียว', desc: 'แข่งยิงคำตอบ 2 คนพร้อมกัน', questionLimit: 10, playMode: 'multi' },
+        ],
+    },
+};
 
+function getGameMeta(gameType) {
+    return ARCADE_CATALOG[gameType] || ARCADE_CATALOG['kart-rally'];
+}
+
+function getOrCreatePlayerIdentity() {
+    if (typeof window === 'undefined') {
+        return { id: 'guest_ssr', name: 'ผู้เล่น' };
+    }
+    try {
+        const userStr = localStorage.getItem('user');
+        if (userStr) {
+            const u = JSON.parse(userStr);
+            const name = u.display_name || u.username || u.name || 'ผู้เล่น';
+            const id = String(u.id || u.user_id || `u_${name}`);
+            return { id, name };
+        }
+    } catch {
+        // ignore JSON parse error
+    }
+    let guestId = localStorage.getItem('preexam_arcade_guest_id');
+    if (!guestId) {
+        guestId = 'guest_' + Math.random().toString(36).slice(2, 8);
+        localStorage.setItem('preexam_arcade_guest_id', guestId);
+    }
+    const savedName = localStorage.getItem('preexam_arcade_guest_name') || `นักแข่ง_${guestId.slice(-3).toUpperCase()}`;
+    return { id: guestId, name: savedName };
+}
+
+/* ─────────────────────────────────────────────
+   Unified Live Arcade Lobby
+───────────────────────────────────────────── */
 export default function Arcade() {
-    const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
-    const mode = searchParams.get('mode');
+    const [player, setPlayer] = useState({ id: 'guest', name: 'ผู้เล่น' });
 
-    const [games, setGames] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [playingGame, setPlayingGame] = useState(null);
+    // Live rooms state
+    const [rooms, setRooms] = useState([]);
+    const [loadingRooms, setLoadingRooms] = useState(true);
+    const [filterGame, setFilterGame] = useState('all'); // 'all' | 'kart-rally' | 'space-quiz'
+    const [actionBusy, setActionBusy] = useState(false);
+    const [toast, setToast] = useState(null);
+
+    // Create Room Modal state
+    const [showCreateModal, setShowCreateModal] = useState(false);
+    const [createGameType, setCreateGameType] = useState('kart-rally');
+    const [createMapId, setCreateMapId] = useState('alpine-30');
+    const [createBotCount, setCreateBotCount] = useState(3);
+    const [createName, setCreateName] = useState('');
+
+    // Active Waiting Room & Active Playing Session
+    const [activeRoom, setActiveRoom] = useState(null);
+    const [playingSession, setPlayingSession] = useState(null); // { roomId, gameType, mapId, roster, isHost }
+
+    // Leaderboard Modal
     const [leaderboardGame, setLeaderboardGame] = useState(null);
     const [leaderboardData, setLeaderboardData] = useState([]);
     const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
 
-    useEffect(() => {
-        const handleMessage = async (event) => {
-            if (event.data && event.data.type === 'GAME_OVER' && event.data.score !== undefined) {
-                if (playingGame) {
-                    try {
-                        await api.post('/arcade/score', {
-                            game_id: playingGame.id,
-                            score: event.data.score
-                        });
-                    } catch (err) {
-                        console.error('Failed to save score:', err);
-                    }
-                }
-            }
-        };
-        window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
-    }, [playingGame]);
+    const activeRoomRef = useRef(null);
+    activeRoomRef.current = activeRoom;
+
+    const showToast = useCallback((msg, tone = 'info') => {
+        setToast({ msg, tone });
+        setTimeout(() => setToast(null), 3200);
+    }, []);
 
     useEffect(() => {
-        if (!leaderboardGame) return;
+        const ident = getOrCreatePlayerIdentity();
+        setPlayer(ident);
+        setCreateName(ident.name);
+    }, []);
+
+    // Fetch live rooms
+    const fetchRooms = useCallback(async (silent = false) => {
+        if (!silent) setLoadingRooms(true);
+        try {
+            const res = await api.get('/arcade/rooms');
+            if (res?.data?.success && Array.isArray(res.data.data)) {
+                setRooms(res.data.data);
+            }
+        } catch (err) {
+            console.error('Failed to fetch arcade rooms:', err);
+        } finally {
+            if (!silent) setLoadingRooms(false);
+        }
+    }, []);
+
+    // Poll lobby rooms every 4s when not inside a game
+    useEffect(() => {
+        if (playingSession) return;
+        fetchRooms(false);
+        const timer = setInterval(() => fetchRooms(true), 4000);
+        return () => clearInterval(timer);
+    }, [playingSession, fetchRooms]);
+
+    // Poll active waiting room every 2.5s so joiners see updates & auto-start
+    useEffect(() => {
+        if (!activeRoom || playingSession) return;
+        const timer = setInterval(async () => {
+            try {
+                const res = await api.get(`/arcade/rooms/${activeRoom.id}`);
+                if (res?.data?.success && res.data.data) {
+                    const updated = res.data.data;
+                    setActiveRoom(updated);
+                    if (updated.status === 'playing') {
+                        setPlayingSession({
+                            roomId: updated.id,
+                            gameType: updated.game_type,
+                            mapId: updated.map_id,
+                            roster: updated.players || [],
+                            isHost: updated.host_id === player.id,
+                        });
+                        setActiveRoom(null);
+                    }
+                }
+            } catch (err) {
+                if (err?.response?.status === 404) {
+                    setActiveRoom(null);
+                    showToast('ห้องถูกปิดหรือจบเกมแล้ว', 'warn');
+                    fetchRooms(true);
+                }
+            }
+        }, 2500);
+        return () => clearInterval(timer);
+    }, [activeRoom, playingSession, player.id, fetchRooms, showToast]);
+
+    // Escape key closes modals
+    useEffect(() => {
         const handleKey = (e) => {
-            if (e.key === 'Escape') setLeaderboardGame(null);
+            if (e.key === 'Escape') {
+                setLeaderboardGame(null);
+                setShowCreateModal(false);
+            }
         };
         document.addEventListener('keydown', handleKey);
         return () => document.removeEventListener('keydown', handleKey);
-    }, [leaderboardGame]);
+    }, []);
 
-    const fetchLeaderboard = async (game) => {
-        setLeaderboardGame(game);
-        setLoadingLeaderboard(true);
+    // Open Create Modal with pre-selected game
+    const openCreateModal = (gameType = 'kart-rally') => {
+        const meta = getGameMeta(gameType);
+        setCreateGameType(meta.type);
+        setCreateMapId(meta.maps[0].id);
+        setCreateBotCount(meta.defaultBots);
+        setShowCreateModal(true);
+    };
+
+    const handleSelectCreateGame = (gameType) => {
+        const meta = getGameMeta(gameType);
+        setCreateGameType(meta.type);
+        setCreateMapId(meta.maps[0].id);
+        setCreateBotCount(meta.defaultBots);
+    };
+
+    // Create Room API
+    const handleCreateRoom = async (e) => {
+        e.preventDefault();
+        if (actionBusy) return;
+        setActionBusy(true);
         try {
-            const res = await api.get(`/arcade/${game.id}/leaderboard`);
-            if (res.data.success) {
+            const meta = getGameMeta(createGameType);
+            const mapObj = meta.maps.find((m) => m.id === createMapId) || meta.maps[0];
+            const finalName = (createName || player.name || 'ผู้เล่น').trim().slice(0, 24);
+            if (finalName && finalName !== player.name) {
+                setPlayer((prev) => ({ ...prev, name: finalName }));
+                if (typeof window !== 'undefined' && player.id.startsWith('guest_')) {
+                    localStorage.setItem('preexam_arcade_guest_name', finalName);
+                }
+            }
+            const res = await api.post('/arcade/rooms', {
+                game_type: meta.type,
+                game_title: meta.title,
+                map_id: mapObj.id,
+                map_label: mapObj.label,
+                host_id: player.id,
+                host_name: finalName,
+                max_players: meta.maxPlayers,
+                bot_count: createBotCount,
+            });
+            if (res?.data?.success && res.data.data) {
+                setActiveRoom(res.data.data);
+                setShowCreateModal(false);
+                fetchRooms(true);
+                showToast(`สร้างห้อง ${meta.title} สำเร็จ!`, 'success');
+            }
+        } catch (err) {
+            console.error('Create room failed:', err);
+            showToast('สร้างห้องไม่สำเร็จ กรุณาลองใหม่', 'error');
+        } finally {
+            setActionBusy(false);
+        }
+    };
+
+    // Join existing waiting room
+    const handleJoinRoom = async (room) => {
+        if (room.status === 'playing' || actionBusy) return;
+        setActionBusy(true);
+        try {
+            const res = await api.post(`/arcade/rooms/${room.id}/join`, {
+                player_id: player.id,
+                player_name: player.name,
+            });
+            if (res?.data?.success && res.data.data) {
+                setActiveRoom(res.data.data);
+                fetchRooms(true);
+                showToast(`เข้าห้อง #${room.id} แล้ว!`, 'success');
+            }
+        } catch (err) {
+            const msg = err?.response?.data?.message || 'ไม่สามารถเข้าห้องได้';
+            showToast(msg, 'error');
+            fetchRooms(true);
+        } finally {
+            setActionBusy(false);
+        }
+    };
+
+    // Add or remove bot in waiting room
+    const handleBotChange = async (op) => {
+        if (!activeRoom || actionBusy) return;
+        setActionBusy(true);
+        try {
+            const res = await api.post(`/arcade/rooms/${activeRoom.id}/bots`, { op });
+            if (res?.data?.success && res.data.data) {
+                setActiveRoom(res.data.data);
+                fetchRooms(true);
+            }
+        } catch (err) {
+            showToast(err?.response?.data?.message || 'ปรับจำนวนบอทไม่สำเร็จ', 'warn');
+        } finally {
+            setActionBusy(false);
+        }
+    };
+
+    // Start game from waiting room
+    const handleStartRoom = async () => {
+        if (!activeRoom || actionBusy) return;
+        setActionBusy(true);
+        try {
+            const res = await api.post(`/arcade/rooms/${activeRoom.id}/start`);
+            const started = res?.data?.data || activeRoom;
+            setPlayingSession({
+                roomId: started.id,
+                gameType: started.game_type,
+                mapId: started.map_id,
+                roster: started.players || [],
+                isHost: started.host_id === player.id,
+            });
+            setActiveRoom(null);
+        } catch (err) {
+            console.error('Start room error:', err);
+            showToast('เริ่มเกมไม่สำเร็จ', 'error');
+        } finally {
+            setActionBusy(false);
+        }
+    };
+
+    // Leave or delete waiting room
+    const handleLeaveWaitingRoom = async () => {
+        if (!activeRoom) return;
+        const roomToClose = activeRoom;
+        setActiveRoom(null);
+        if (roomToClose.host_id === player.id) {
+            try {
+                await api.delete(`/arcade/rooms/${roomToClose.id}`);
+            } catch {
+                // ignore
+            }
+        }
+        fetchRooms(true);
+    };
+
+    // Auto-delete room from D1 as soon as game finishes!
+    const handleGameFinish = useCallback(async () => {
+        const roomId = playingSession?.roomId;
+        if (!roomId) return;
+        try {
+            await api.post(`/arcade/rooms/${roomId}/finish`);
+        } catch {
+            try {
+                await api.delete(`/arcade/rooms/${roomId}`);
+            } catch {
+                // ignore
+            }
+        }
+        fetchRooms(true);
+    }, [playingSession?.roomId, fetchRooms]);
+
+    // Exit game back to lobby (also removes room so finished/aborted rooms disappear)
+    const handleExitGame = useCallback(async () => {
+        const roomId = playingSession?.roomId;
+        const isHost = playingSession?.isHost;
+        setPlayingSession(null);
+        if (roomId && isHost) {
+            try {
+                await api.post(`/arcade/rooms/${roomId}/finish`);
+            } catch {
+                // ignore
+            }
+        }
+        fetchRooms(false);
+    }, [playingSession, fetchRooms]);
+
+    // Leaderboard fetch
+    const fetchLeaderboard = async (gameMeta) => {
+        setLeaderboardGame(gameMeta);
+        setLoadingLeaderboard(true);
+        setLeaderboardData([]);
+        try {
+            const res = await api.get(`/arcade/${gameMeta.gameId}/leaderboard`);
+            if (res?.data?.success && Array.isArray(res.data.data)) {
                 setLeaderboardData(res.data.data);
             }
         } catch (err) {
@@ -79,221 +390,225 @@ export default function Arcade() {
         }
     };
 
-    useEffect(() => {
-        if (mode) {
-            fetchGames(mode);
-        }
-    }, [mode]);
-
-    const fetchGames = async (gameMode) => {
-        setLoading(true);
-        try {
-            const res = await api.get(`/arcade?mode=${gameMode}`);
-            if (res.data.success) {
-                setGames(res.data.data);
-            }
-        } catch (error) {
-            console.error('Failed to fetch arcade games:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const renderLobby = () => (
-        <div className="ec-card">
-            <div className="flex justify-center mb-4">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/15 backdrop-blur-xl border border-white/30 shadow-[0_12px_36px_rgba(0,0,0,0.35)] flex items-center justify-center">
-                    <Gamepad2 className="w-9 h-9 sm:w-11 sm:h-11 text-amber-300" strokeWidth={2.2} />
-                </div>
-            </div>
-            {/* Title */}
-            <h1 className="ec-title">เลือกโหมดอาเขต</h1>
-            <p className="ec-sub flex items-center justify-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>Arcade Mode — มินิเกมสนุกๆ รอคุณอยู่!</span>
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-                <Link
-                    to="/arcade?mode=solo"
-                    className="group flex flex-col items-center justify-center p-7 sm:p-8 rounded-3xl text-white relative border-2 border-white/35 bg-gradient-to-br from-emerald-500 to-teal-600 shadow-[0_8px_0_#047857,0_18px_32px_rgba(0,0,0,0.28)] hover:-translate-y-1 active:translate-y-2 active:shadow-[0_0_0_#047857] transition-all duration-150 no-underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
-                >
-                    <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center mb-4 shadow-inner group-hover:scale-110 transition-transform">
-                        <User className="w-9 h-9 sm:w-10 sm:h-10 text-white" strokeWidth={2.4} />
-                    </div>
-                    <div className="font-black text-2xl mb-1.5 text-center">เล่นคนเดียว</div>
-                    <div className="text-white/90 text-sm sm:text-base font-bold text-center">ตะลุยเดี่ยว ฝึกสกิล</div>
-                </Link>
-
-                <Link
-                    to="/arcade?mode=multi"
-                    className="group flex flex-col items-center justify-center p-7 sm:p-8 rounded-3xl text-white relative border-2 border-white/35 bg-gradient-to-br from-amber-500 to-orange-600 shadow-[0_8px_0_#b45309,0_18px_32px_rgba(0,0,0,0.28)] hover:-translate-y-1 active:translate-y-2 active:shadow-[0_0_0_#b45309] transition-all duration-150 no-underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white"
-                >
-                    <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center mb-4 shadow-inner group-hover:scale-110 transition-transform">
-                        <Users className="w-9 h-9 sm:w-10 sm:h-10 text-white" strokeWidth={2.4} />
-                    </div>
-                    <div className="font-black text-2xl mb-1.5 text-center">เล่นหลายคน</div>
-                    <div className="text-white/90 text-sm sm:text-base font-bold text-center">แข่งกับเพื่อน สนุกกว่า!</div>
-                </Link>
-            </div>
-        </div>
-    );
-
-    const renderGameList = () => (
-        <div className="w-full max-w-5xl mx-auto z-10 px-3 sm:px-6 py-4" style={{ animation: 'ecSlideUp 0.5s ease both' }}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
-                <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg shrink-0">
-                        {mode === 'solo' ? (
-                            <User className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-300" strokeWidth={2.4} />
-                        ) : (
-                            <Users className="w-6 h-6 sm:w-7 sm:h-7 text-amber-300" strokeWidth={2.4} />
-                        )}
-                    </div>
-                    <div className="min-w-0">
-                        <h2 className="text-2xl sm:text-4xl font-black text-white drop-shadow-md leading-tight">
-                            {mode === 'solo' ? 'โหมดเล่นคนเดียว' : 'โหมดเล่นหลายคน'}
-                        </h2>
-                        <p className="text-white/85 mt-1 font-bold text-sm sm:text-base">
-                            เลือกเกมที่คุณต้องการเล่นได้เลย
-                        </p>
-                    </div>
-                </div>
-                <button
-                    type="button"
-                    onClick={() => navigate('/arcade')}
-                    className="self-start sm:self-auto bg-white/15 hover:bg-white/25 text-white px-5 py-2.5 rounded-full font-bold border border-white/25 backdrop-blur-md transition-all inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer shrink-0"
-                >
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>กลับไปเลือกโหมด</span>
-                </button>
-            </div>
-
-            {loading ? (
-                <div className="flex flex-col items-center justify-center py-20 text-white bg-white/10 backdrop-blur-md rounded-3xl border border-white/20">
-                    <Loader2 className="w-10 h-10 animate-spin text-amber-300 mb-3" />
-                    <p className="text-lg font-bold">กำลังโหลดมินิเกม...</p>
-                </div>
-            ) : games.length === 0 ? (
-                <div className="text-center py-16 px-6 bg-white/10 border border-white/20 rounded-3xl backdrop-blur-md shadow-xl">
-                    <div className="w-18 h-18 rounded-3xl bg-white/15 border border-white/25 flex items-center justify-center mx-auto mb-4">
-                        <Gamepad2 className="w-9 h-9 text-amber-300" />
-                    </div>
-                    <h3 className="text-2xl font-black text-white mb-2">ยังไม่มีเกมในโหมดนี้</h3>
-                    <p className="text-white/80 font-medium">กำลังอัปเดตมินิเกมใหม่ๆ เร็วๆ นี้ รอติดตามได้เลย!</p>
-                </div>
-            ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-                    {games.map(game => (
-                        <div
-                            key={game.id}
-                            className="bg-white/95 backdrop-blur-md rounded-3xl overflow-hidden shadow-2xl border border-white/50 hover:-translate-y-1 transition-all duration-300 flex flex-col"
-                        >
-                            <div className="h-48 w-full bg-slate-100 relative overflow-hidden">
-                                {game.thumbnail_url ? (
-                                    game.thumbnail_url.includes('.lottie') ? (
-                                        <div className="w-full h-full flex items-center justify-center bg-[#1a1740]">
-                                            <DotLottieReact src={game.thumbnail_url} loop autoplay style={{ width: '100%', height: '100%' }} />
-                                        </div>
-                                    ) : game.thumbnail_url.includes('.json') || game.thumbnail_url.includes('lottie') ? (
-                                        <div className="w-full h-full flex items-center justify-center bg-[#1a1740]">
-                                            <AdaptiveLottie animationUrl={game.thumbnail_url} scale="none" loop={true} autoplay={true} />
-                                        </div>
-                                    ) : (
-                                        <img src={game.thumbnail_url} alt={game.title} className="w-full h-full object-cover" />
-                                    )
-                                ) : (
-                                    <div className="flex items-center justify-center w-full h-full bg-gradient-to-br from-indigo-900 to-violet-900 text-amber-300">
-                                        <Gamepad2 className="w-12 h-12" />
-                                    </div>
-                                )}
-                            </div>
-                            <div className="p-5 sm:p-6 flex flex-col flex-grow">
-                                <h3 className="text-xl sm:text-2xl font-black text-slate-900 mb-2 leading-tight">{game.title}</h3>
-                                <p className="text-slate-600 text-sm sm:text-base mb-5 flex-grow leading-relaxed">{game.description}</p>
-                                <div className="grid grid-cols-2 gap-2.5 w-full mt-auto">
-                                    <button
-                                        type="button"
-                                        onClick={() => fetchLeaderboard(game)}
-                                        className="py-2.5 px-3 rounded-xl text-amber-950 font-black text-sm sm:text-base bg-gradient-to-r from-amber-300 to-yellow-400 hover:brightness-105 shadow-md transition-all flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
-                                    >
-                                        <Trophy className="w-4 h-4 shrink-0" />
-                                        <span>จัดอันดับ</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setPlayingGame(game)}
-                                        className="py-2.5 px-3 rounded-xl text-white font-black text-sm sm:text-base bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 shadow-md transition-all flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
-                                    >
-                                        <Play className="w-4 h-4 fill-current shrink-0" />
-                                        <span>เล่นเกมนี้</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
-
-    if (playingGame) {
-        if (
-            playingGame.internal_component === 'space-quiz' ||
-            playingGame.game_url === '/arcade/space-quiz' ||
-            playingGame.id === 'space-quiz-shooter'
-        ) {
+    // ─── RENDER ACTIVE GAME FULLSCREEN ───
+    if (playingSession) {
+        if (playingSession.gameType === 'kart-rally') {
             return (
-                <div className="fixed inset-0 z-[120] bg-[#0d081d] flex flex-col overflow-hidden">
-                    <SpaceQuizShooter
-                        gameId={playingGame.id || 'space-quiz-shooter'}
-                        initialPlayMode={mode === 'multi' ? 'multi' : 'solo'}
-                        onExit={() => setPlayingGame(null)}
+                <div className="fixed inset-0 z-[120] bg-[#0b132b] flex flex-col overflow-hidden">
+                    <KartRallyGame
+                        mapId={playingSession.mapId}
+                        roster={playingSession.roster}
+                        playerName={player.name}
+                        gameId="kart-rally-gp"
+                        onRaceFinish={handleGameFinish}
+                        onExit={handleExitGame}
                     />
                 </div>
             );
         }
+        const spaceMeta = ARCADE_CATALOG['space-quiz'];
+        const mapCfg = spaceMeta.maps.find((m) => m.id === playingSession.mapId) || spaceMeta.maps[0];
         return (
-            <div className="fixed inset-0 z-50 bg-[#1e1b4b] flex flex-col">
-                <div className="bg-slate-950/80 backdrop-blur-md text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-white/15 shadow-lg relative z-10">
-                    <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-xl flex items-center justify-center shadow-lg shrink-0">
-                            <Gamepad2 className="w-5 h-5 text-white" />
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className="font-black text-base sm:text-xl leading-tight truncate">{playingGame.title}</h2>
-                            <p className="text-white/75 text-xs sm:text-sm font-semibold">
-                                {playingGame.mode === 'solo' ? 'โหมดเล่นคนเดียว' : 'โหมดเล่นหลายคน'}
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setPlayingGame(null)}
-                        className="bg-white/12 hover:bg-rose-500 text-white px-4 sm:px-5 py-2 rounded-full font-bold text-sm border border-white/20 transition-all flex items-center gap-1.5 hover:shadow-[0_0_15px_rgba(239,68,68,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
-                    >
-                        <X className="w-4 h-4" />
-                        <span>ออกจากเกม</span>
-                    </button>
-                </div>
-                <iframe
-                    src={playingGame.game_url}
-                    className="w-full flex-grow border-none"
-                    title={playingGame.title}
+            <div className="fixed inset-0 z-[120] bg-[#0d081d] flex flex-col overflow-hidden">
+                <SpaceQuizShooter
+                    gameId="space-quiz-shooter"
+                    initialPlayMode={mapCfg.playMode || 'solo'}
+                    questionLimit={mapCfg.questionLimit || 10}
+                    onRaceFinish={handleGameFinish}
+                    onExit={handleExitGame}
                 />
             </div>
         );
     }
 
+    const filteredRooms = filterGame === 'all' ? rooms : rooms.filter((r) => r.game_type === filterGame);
+    const waitingCount = rooms.filter((r) => r.status === 'waiting').length;
+    const playingCount = rooms.filter((r) => r.status === 'playing').length;
+
     return (
         <>
+            {/* Toast Notification */}
+            {toast && (
+                <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[300] px-5 py-3 rounded-2xl bg-slate-900/95 border border-amber-400/50 text-white font-bold text-sm shadow-2xl flex items-center gap-2 backdrop-blur-md">
+                    <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{toast.msg}</span>
+                </div>
+            )}
+
+            {/* Create Room Modal */}
+            {showCreateModal && (
+                <div
+                    className="fixed inset-0 z-[240] flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3.5 sm:p-5"
+                    role="dialog"
+                    aria-modal="true"
+                >
+                    <form
+                        onSubmit={handleCreateRoom}
+                        className="bg-gradient-to-b from-[#1e1b4b] to-[#120f2e] border-2 border-indigo-400/40 rounded-3xl w-full max-w-xl shadow-[0_24px_70px_rgba(0,0,0,0.7)] overflow-hidden max-h-[92vh] flex flex-col"
+                    >
+                        <div className="px-5 py-4 border-b border-white/15 flex items-center justify-between bg-white/5">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg">
+                                    <Plus className="w-6 h-6 text-slate-950" strokeWidth={3} />
+                                </div>
+                                <div>
+                                    <h3 className="text-xl font-black text-white leading-tight">สร้างห้องเกมใหม่</h3>
+                                    <p className="text-indigo-200 text-xs font-semibold">เลือกเกม เลือกด่าน และตั้งค่าบอทได้ทันที</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowCreateModal(false)}
+                                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-5">
+                            {/* Step 1: Choose Game */}
+                            <div>
+                                <label className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
+                                    1. เลือกเกมที่จะสร้างห้อง
+                                </label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    {Object.values(ARCADE_CATALOG).map((g) => {
+                                        const selected = createGameType === g.type;
+                                        return (
+                                            <button
+                                                key={g.type}
+                                                type="button"
+                                                onClick={() => handleSelectCreateGame(g.type)}
+                                                className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                                                    selected
+                                                        ? `bg-gradient-to-br ${g.headerGradient} border-white text-white shadow-lg scale-[1.01]`
+                                                        : 'bg-white/8 border-white/15 text-white/85 hover:bg-white/12'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-2.5 mb-1">
+                                                    <span className="w-9 h-9 rounded-xl bg-black/25 flex items-center justify-center shrink-0">
+                                                        {g.type === 'kart-rally' ? (
+                                                            <Flag className="w-5 h-5 text-amber-200" />
+                                                        ) : (
+                                                            <Rocket className="w-5 h-5 text-cyan-200" />
+                                                        )}
+                                                    </span>
+                                                    <div className="min-w-0">
+                                                        <div className="font-black text-base leading-tight truncate">{g.title}</div>
+                                                        <div className="text-[11px] font-bold opacity-85">{g.badgeText}</div>
+                                                    </div>
+                                                </div>
+                                                <p className="text-xs opacity-90 line-clamp-2 mt-1">{g.subtitle}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Step 2: Choose Map / Track */}
+                            <div>
+                                <label className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
+                                    2. เลือกด่าน / สนามแข่ง
+                                </label>
+                                <div className="grid grid-cols-1 gap-2">
+                                    {getGameMeta(createGameType).maps.map((m) => {
+                                        const active = createMapId === m.id;
+                                        return (
+                                            <button
+                                                key={m.id}
+                                                type="button"
+                                                onClick={() => setCreateMapId(m.id)}
+                                                className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                                                    active
+                                                        ? 'bg-amber-400/20 border-amber-300 text-white'
+                                                        : 'bg-white/6 border-white/12 text-white/80 hover:bg-white/12'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <MapPin className={`w-4 h-4 shrink-0 ${active ? 'text-amber-300' : 'text-white/50'}`} />
+                                                    <div className="min-w-0">
+                                                        <div className="font-black text-sm sm:text-base truncate">{m.label}</div>
+                                                        <div className="text-xs text-white/70 truncate">{m.desc}</div>
+                                                    </div>
+                                                </div>
+                                                {active && (
+                                                    <span className="px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-xs shrink-0">
+                                                        เลือกแล้ว
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Step 3: Bots + Host Name */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
+                                        3. จำนวนบอทเริ่มต้น (🤖)
+                                    </label>
+                                    <div className="grid grid-cols-4 gap-2">
+                                        {[0, 1, 2, 3].map((n) => (
+                                            <button
+                                                key={n}
+                                                type="button"
+                                                onClick={() => setCreateBotCount(n)}
+                                                className={`py-2.5 rounded-xl font-black text-sm border-2 transition-all cursor-pointer ${
+                                                    createBotCount === n
+                                                        ? 'bg-emerald-500 border-emerald-200 text-white shadow-md'
+                                                        : 'bg-white/8 border-white/15 text-white/80 hover:bg-white/15'
+                                                }`}
+                                            >
+                                                {n === 0 ? 'ไม่มี' : `${n} บอท`}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
+                                        ชื่อหัวหน้าห้อง (👤)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={createName}
+                                        onChange={(e) => setCreateName(e.target.value)}
+                                        maxLength={24}
+                                        placeholder="ใส่ชื่อของคุณ..."
+                                        className="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border-2 border-white/20 text-white font-bold text-sm focus:outline-none focus:border-amber-300"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="px-5 py-4 border-t border-white/15 bg-black/25 flex items-center justify-end gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setShowCreateModal(false)}
+                                className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm cursor-pointer"
+                            >
+                                ยกเลิก
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={actionBusy}
+                                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                            >
+                                {actionBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+                                <span>เปิดห้องล็อบบี้เลย</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
             {/* Leaderboard Modal */}
             {leaderboardGame && (
                 <div
                     className="fixed inset-0 z-[250] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-3.5 sm:p-4"
                     role="dialog"
                     aria-modal="true"
-                    aria-labelledby="arcade-leaderboard-title"
                 >
                     <div className="bg-gradient-to-b from-[#1e1b4b]/95 to-[#151236]/95 backdrop-blur-xl border border-indigo-400/40 rounded-3xl w-full max-w-lg shadow-[0_24px_60px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col max-h-[88vh]">
                         <div className="p-5 sm:p-6 border-b border-indigo-400/25 flex justify-between items-center gap-3 bg-indigo-950/50">
@@ -302,48 +617,45 @@ export default function Arcade() {
                                     <Trophy className="w-5 h-5" />
                                 </span>
                                 <div className="min-w-0">
-                                    <h3 id="arcade-leaderboard-title" className="text-xl sm:text-2xl font-black text-white leading-tight">
-                                        Leaderboard
-                                    </h3>
+                                    <h3 className="text-xl sm:text-2xl font-black text-white leading-tight">อันดับคะแนนสูงสุด</h3>
                                     <p className="text-indigo-200 text-xs sm:text-sm mt-0.5 truncate">{leaderboardGame.title}</p>
                                 </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setLeaderboardGame(null)}
-                                aria-label="ปิดอันดับคะแนน"
-                                className="text-white/75 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer shrink-0"
+                                className="text-white/75 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center cursor-pointer shrink-0"
                             >
                                 <X className="w-5 h-5" />
                             </button>
                         </div>
-                        <div className="p-4 sm:p-6 overflow-y-auto flex-1 custom-scrollbar">
+                        <div className="p-4 sm:p-6 overflow-y-auto flex-1">
                             {loadingLeaderboard ? (
                                 <div className="flex flex-col items-center justify-center py-10 text-white font-bold">
                                     <Loader2 className="w-8 h-8 animate-spin text-amber-300 mb-2" />
-                                    <span>กำลังโหลดข้อมูล...</span>
+                                    <span>กำลังโหลดอันดับ...</span>
                                 </div>
                             ) : leaderboardData.length === 0 ? (
                                 <div className="text-center py-10 text-white/75 font-medium">
-                                    ยังไม่มีใครทำคะแนนได้ในเกมนี้ มาเป็นคนแรกกันเถอะ!
+                                    ยังไม่มีคะแนนบันทึกในเกมนี้ มาสร้างสถิติคนแรกกันเลย!
                                 </div>
                             ) : (
                                 <div className="flex flex-col gap-3">
                                     {leaderboardData.map((entry, idx) => (
                                         <div
                                             key={idx}
-                                            className={`flex items-center gap-3 sm:gap-4 p-3.5 sm:p-4 rounded-2xl border transition-all ${
+                                            className={`flex items-center gap-3 p-3.5 rounded-2xl border ${
                                                 idx === 0
                                                     ? 'bg-amber-500/20 border-amber-400/50'
                                                     : idx === 1
                                                     ? 'bg-slate-300/15 border-slate-300/35'
                                                     : idx === 2
                                                     ? 'bg-orange-500/20 border-orange-400/40'
-                                                    : 'bg-white/8 border-white/10 hover:bg-white/12'
+                                                    : 'bg-white/8 border-white/10'
                                             }`}
                                         >
                                             <div
-                                                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-black text-base shrink-0 ${
+                                                className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-base shrink-0 ${
                                                     idx === 0
                                                         ? 'bg-amber-400 text-amber-950'
                                                         : idx === 1
@@ -353,31 +665,21 @@ export default function Arcade() {
                                                         : 'bg-white/15 text-white'
                                                 }`}
                                             >
-                                                {idx === 0 ? (
-                                                    <Crown className="w-5 h-5" />
-                                                ) : idx === 1 ? (
-                                                    <Medal className="w-5 h-5" />
-                                                ) : idx === 2 ? (
-                                                    <Award className="w-5 h-5" />
-                                                ) : (
-                                                    idx + 1
-                                                )}
+                                                {idx === 0 ? <Crown className="w-5 h-5" /> : idx === 1 ? <Medal className="w-5 h-5" /> : idx === 2 ? <Award className="w-5 h-5" /> : idx + 1}
                                             </div>
                                             <img
-                                                src={entry.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=' + entry.display_name}
+                                                src={entry.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=' + (entry.display_name || idx)}
                                                 alt={entry.display_name || 'Anonymous'}
-                                                className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/10 object-cover shrink-0 border border-white/20"
+                                                className="w-10 h-10 rounded-full bg-white/10 object-cover shrink-0 border border-white/20"
                                             />
                                             <div className="flex-1 min-w-0">
-                                                <div className="font-bold text-white text-base sm:text-lg truncate">
-                                                    {entry.display_name || 'Anonymous'}
-                                                </div>
-                                                <div className="text-white/70 text-xs sm:text-sm">
-                                                    {new Date(entry.created_at).toLocaleDateString('th-TH')}
+                                                <div className="font-bold text-white text-base truncate">{entry.display_name || 'นักแข่งนิรนาม'}</div>
+                                                <div className="text-white/65 text-xs">
+                                                    {entry.created_at ? new Date(entry.created_at).toLocaleDateString('th-TH') : ''}
                                                 </div>
                                             </div>
-                                            <div className="font-black text-xl sm:text-2xl text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-teal-400 shrink-0">
-                                                {entry.score.toLocaleString()}
+                                            <div className="font-black text-xl text-emerald-300 shrink-0">
+                                                {Number(entry.score || 0).toLocaleString()}
                                             </div>
                                         </div>
                                     ))}
@@ -389,107 +691,438 @@ export default function Arcade() {
             )}
 
             <style>{`
-                @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap');
-
-                @keyframes ecBlobDrift {
-                    0%,100% { transform:translate(0,0) scale(1); }
-                    40%     { transform:translate(30px,-20px) scale(1.06); }
-                    70%     { transform:translate(-15px,15px) scale(0.96); }
-                }
-                @keyframes ecSlideUp {
-                    from { opacity:0; transform:translateY(28px) scale(0.97); }
-                    to   { opacity:1; transform:translateY(0) scale(1); }
-                }
-                @keyframes ecBounce {
-                    0%,100% { transform:translateY(0) scale(1); }
-                    30%     { transform:translateY(-6px) scale(1.02); }
-                    60%     { transform:translateY(-2px) scale(1.01); }
-                }
-                @keyframes ecFloat {
-                    0%   { transform:translateY(110vh) rotate(0deg); opacity:0.8; }
-                    100% { transform:translateY(-10vh) rotate(720deg); opacity:0; }
-                }
-
-                .ec-root {
+                .arcade-root {
                     min-height: 100vh;
                     width: 100%;
-                    background: radial-gradient(circle at 20% 15%, #5b21b6 0%, #46178f 48%, #240b4c 100%);
+                    background: radial-gradient(circle at 18% 12%, #4c1d95 0%, #2e1065 45%, #0f172a 100%);
                     position: relative;
                     overflow-x: hidden;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    padding: 96px 16px 88px;
-                    font-family: 'Sarabun','Nunito',sans-serif;
-                }
-                .ec-card {
-                    position: relative; z-index: 10;
-                    width: 100%; max-width: 640px;
-                    animation: ecSlideUp 0.5s ease both;
-                }
-                .ec-title {
-                    font-family: 'Nunito','Sarabun',sans-serif;
-                    font-weight: 900;
-                    font-size: clamp(2rem,7vw,3.1rem);
-                    color: #fff;
-                    text-align: center;
-                    letter-spacing: -0.02em;
-                    margin-bottom: 8px;
-                    text-shadow: 0 6px 30px rgba(0,0,0,0.4), 0 0 50px rgba(167,139,250,0.45);
-                    animation: ecBounce 3s ease-in-out infinite;
-                    display: block;
-                    width: 100%;
-                }
-                .ec-sub {
-                    text-align: center;
-                    color: rgba(255,255,255,0.82);
-                    font-size: 0.98rem;
-                    font-weight: 700;
-                    margin-bottom: 34px;
-                    letter-spacing: 0.2px;
+                    padding: 88px 14px 96px;
+                    font-family: 'Sarabun', 'Nunito', sans-serif;
                 }
             `}</style>
 
-            <div className="ec-root">
-                {/* Floating Transparent Navbar */}
+            <div className="arcade-root">
                 <HomeNavbar />
 
-                {/* Background blobs */}
-                <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }} aria-hidden="true">
-                    <div style={{ position: 'absolute', top: '-15%', left: '-10%', width: '60vw', height: '60vw', maxWidth: 600, maxHeight: 600, borderRadius: '50%', background: 'radial-gradient(circle at 40% 40%,#8b2fc9 0%,#6b21a8 60%,transparent 100%)', animation: 'ecBlobDrift 14s ease-in-out infinite', willChange: 'transform' }} />
-                    <div style={{ position: 'absolute', bottom: '-20%', right: '-10%', width: '65vw', height: '65vw', maxWidth: 660, maxHeight: 660, borderRadius: '50%', background: 'radial-gradient(circle at 60% 60%,#7c3aed 0%,#5b21b6 55%,transparent 100%)', animation: 'ecBlobDrift 18s ease-in-out infinite reverse', willChange: 'transform' }} />
+                <div className="max-w-6xl mx-auto relative z-10 space-y-6">
+                    {/* ─── TOP LOBBY HERO BAR ─── */}
+                    <div className="rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-5 sm:p-6 shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                        <div className="flex items-center gap-4 min-w-0">
+                            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 flex items-center justify-center shadow-[0_10px_28px_rgba(249,115,22,0.45)] shrink-0">
+                                <Gamepad2 className="w-8 h-8 sm:w-9 sm:h-9 text-white" strokeWidth={2.3} />
+                            </div>
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                                        PreExam Arcade Lobby
+                                    </h1>
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
+                                        <Radio className="w-3.5 h-3.5 animate-pulse" />
+                                        LIVE LOBBY
+                                    </span>
+                                </div>
+                                <p className="text-indigo-100/85 text-sm sm:text-base font-semibold mt-1">
+                                    สร้างห้องเลือกด่าน + ใส่บอท หรือเข้าร่วมห้องเพื่อนได้เลย • จบเกมห้องปิดอัตโนมัติ
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => openCreateModal('kart-rally')}
+                                className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-[0_6px_0_#9a3412,0_14px_28px_rgba(0,0,0,0.35)] active:translate-y-1 transition-all flex items-center gap-2 cursor-pointer"
+                            >
+                                <Plus className="w-5 h-5" strokeWidth={3} />
+                                <span>สร้างห้องเกม</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => fetchRooms(false)}
+                                className="px-4 py-3 rounded-2xl bg-white/12 hover:bg-white/20 text-white font-bold text-sm border border-white/20 flex items-center gap-2 cursor-pointer"
+                                title="รีเฟรชรายการห้อง"
+                            >
+                                <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
+                                <span className="hidden sm:inline">รีเฟรช</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* ─── ACTIVE WAITING ROOM PANEL (if host or joined) ─── */}
+                    {activeRoom && (() => {
+                        const meta = getGameMeta(activeRoom.game_type);
+                        const isHost = activeRoom.host_id === player.id;
+                        const roster = activeRoom.players || [];
+                        const botCount = roster.filter((p) => p.is_bot).length;
+                        const humanCount = roster.length - botCount;
+
+                        return (
+                            <div className="rounded-3xl overflow-hidden border-2 border-amber-300/70 bg-slate-950/85 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
+                                {/* Game Logo Header Bar */}
+                                <div className={`px-5 py-4 bg-gradient-to-r ${meta.headerGradient} flex flex-wrap items-center justify-between gap-3`}>
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-11 h-11 rounded-2xl bg-black/25 border border-white/30 flex items-center justify-center shrink-0">
+                                            {meta.type === 'kart-rally' ? (
+                                                <Flag className="w-6 h-6 text-white" />
+                                            ) : (
+                                                <Rocket className="w-6 h-6 text-white" />
+                                            )}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span className="px-2 py-0.5 rounded-md bg-black/30 text-white text-[11px] font-black tracking-wider">
+                                                    ห้อง #{activeRoom.id}
+                                                </span>
+                                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-black">
+                                                    🟢 รอเริ่มเกม
+                                                </span>
+                                            </div>
+                                            <h2 className="text-xl sm:text-2xl font-black text-white leading-tight truncate mt-0.5">
+                                                {meta.title} • {activeRoom.map_label}
+                                            </h2>
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={handleLeaveWaitingRoom}
+                                        className="px-4 py-2 rounded-xl bg-black/30 hover:bg-rose-600 text-white font-bold text-sm border border-white/25 flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
+                                        <span>{isHost ? 'ปิดห้อง' : 'ออกจากห้อง'}</span>
+                                    </button>
+                                </div>
+
+                                {/* Roster & Controls */}
+                                <div className="p-5 sm:p-6 space-y-5">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div className="flex items-center gap-3 text-white font-bold text-sm">
+                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-200">
+                                                <User className="w-4 h-4" /> คน {humanCount}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/20 border border-amber-400/35 text-amber-200">
+                                                <Bot className="w-4 h-4" /> บอท {botCount}
+                                            </span>
+                                            <span className="text-white/60">
+                                                ({roster.length}/{activeRoom.max_players} ที่นั่ง)
+                                            </span>
+                                        </div>
+
+                                        {isHost && (
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={actionBusy || roster.length >= activeRoom.max_players}
+                                                    onClick={() => handleBotChange('add')}
+                                                    className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                                                >
+                                                    <Bot className="w-4 h-4" /> + เพิ่มบอท
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={actionBusy || botCount === 0}
+                                                    onClick={() => handleBotChange('remove')}
+                                                    className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                                                >
+                                                    - ลบบอท
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                        {Array.from({ length: activeRoom.max_players }).map((_, idx) => {
+                                            const p = roster[idx];
+                                            if (!p) {
+                                                return (
+                                                    <div
+                                                        key={idx}
+                                                        className="p-3.5 rounded-2xl border-2 border-dashed border-white/15 bg-white/5 text-white/40 font-bold text-sm flex items-center justify-center min-h-[68px]"
+                                                    >
+                                                        ว่าง • รอผู้เล่นหรือบอท
+                                                    </div>
+                                                );
+                                            }
+                                            return (
+                                                <div
+                                                    key={p.id || idx}
+                                                    className={`p-3.5 rounded-2xl border-2 flex items-center gap-3 ${
+                                                        p.is_bot
+                                                            ? 'bg-amber-500/10 border-amber-400/35'
+                                                            : 'bg-sky-500/15 border-sky-400/45'
+                                                    }`}
+                                                >
+                                                    <div
+                                                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-black ${
+                                                            p.is_bot ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'
+                                                        }`}
+                                                    >
+                                                        {p.is_bot ? <Bot className="w-5 h-5" /> : <User className="w-5 h-5" />}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="font-black text-white text-sm truncate flex items-center gap-1.5">
+                                                            <span>{p.name}</span>
+                                                            {p.id === activeRoom.host_id && (
+                                                                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[11px] font-bold text-white/70">
+                                                            {p.is_bot ? 'AI Bot' : p.id === activeRoom.host_id ? 'หัวหน้าห้อง' : 'ผู้เล่น'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-white/10">
+                                        <p className="text-xs sm:text-sm text-indigo-200/85 font-semibold">
+                                            {isHost
+                                                ? 'กดปุ่ม "เริ่มเกมเลย!" เมื่อพร้อม สถานะห้องในล็อบบี้จะเปลี่ยนเป็นกำลังแข่งทันที'
+                                                : 'รอหัวหน้าห้องกดเริ่มเกม ระบบจะพาเข้าเกมอัตโนมัติ'}
+                                        </p>
+                                        {isHost && (
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={handleStartRoom}
+                                                className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_6px_0_#065f46] active:translate-y-1 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                            >
+                                                {actionBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
+                                                <span>เริ่มเกมเลย!</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
+
+                    {/* ─── QUICK GAME CARDS + SCOREBOARD ACCESS ─── */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {Object.values(ARCADE_CATALOG).map((g) => (
+                            <div
+                                key={g.type}
+                                className={`rounded-3xl overflow-hidden border ${g.borderAccent} bg-slate-950/60 backdrop-blur-md shadow-xl flex flex-col`}
+                            >
+                                <div className={`px-5 py-3.5 bg-gradient-to-r ${g.headerGradient} flex items-center justify-between gap-3`}>
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-11 h-11 rounded-2xl bg-black/25 border border-white/30 flex items-center justify-center shrink-0">
+                                            {g.type === 'kart-rally' ? (
+                                                <Flag className="w-6 h-6 text-white" />
+                                            ) : (
+                                                <Rocket className="w-6 h-6 text-white" />
+                                            )}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div className="text-[11px] font-black tracking-widest text-white/90 uppercase">{g.badgeText}</div>
+                                            <h2 className="text-xl font-black text-white leading-tight truncate">{g.title}</h2>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => fetchLeaderboard(g)}
+                                        className="px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-amber-200 border border-white/25 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                                    >
+                                        <Trophy className="w-3.5 h-3.5" />
+                                        <span>อันดับ</span>
+                                    </button>
+                                </div>
+                                <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="text-white/90 font-bold text-sm">{g.subtitle}</p>
+                                        <div className="flex flex-wrap gap-1.5 mt-2">
+                                            {g.maps.map((m) => (
+                                                <span
+                                                    key={m.id}
+                                                    className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/80 text-xs font-bold border border-white/10"
+                                                >
+                                                    {m.label}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => openCreateModal(g.type)}
+                                        className="px-4 py-2.5 rounded-xl bg-white text-slate-950 hover:bg-amber-300 font-black text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer shrink-0 transition-colors"
+                                    >
+                                        <Plus className="w-4 h-4" strokeWidth={3} />
+                                        <span>สร้างห้องนี้</span>
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* ─── LIVE LOBBY ROOMS LIST ─── */}
+                    <div className="rounded-3xl bg-white/8 backdrop-blur-xl border border-white/15 p-5 sm:p-6 shadow-2xl">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                            <div>
+                                <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+                                    <Users className="w-6 h-6 text-amber-300" />
+                                    <span>ห้องล็อบบี้ที่เปิดอยู่ตอนนี้</span>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-amber-300 text-sm font-black">
+                                        {filteredRooms.length} ห้อง
+                                    </span>
+                                </h2>
+                                <p className="text-white/70 text-xs sm:text-sm font-semibold mt-0.5">
+                                    รอผู้เล่น {waitingCount} ห้อง • กำลังแข่งอยู่ {playingCount} ห้อง (จบเกมแล้วห้องหายทันที)
+                                </p>
+                            </div>
+
+                            {/* Filter Pills */}
+                            <div className="flex items-center gap-1.5 bg-black/30 p-1 rounded-2xl border border-white/10 self-start sm:self-auto">
+                                {[
+                                    { id: 'all', label: 'ทุกเกม' },
+                                    { id: 'kart-rally', label: '🏎️ Kart GP' },
+                                    { id: 'space-quiz', label: '🚀 Space Quiz' },
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setFilterGame(tab.id)}
+                                        className={`px-3.5 py-1.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+                                            filterGame === tab.id
+                                                ? 'bg-amber-400 text-slate-950 shadow'
+                                                : 'text-white/75 hover:text-white'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {loadingRooms && rooms.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-14 text-white">
+                                <Loader2 className="w-9 h-9 animate-spin text-amber-300 mb-3" />
+                                <p className="font-bold">กำลังโหลดห้องล็อบบี้...</p>
+                            </div>
+                        ) : filteredRooms.length === 0 ? (
+                            <div className="text-center py-14 px-5 rounded-2xl bg-black/20 border border-dashed border-white/20">
+                                <Sparkles className="w-10 h-10 text-amber-300 mx-auto mb-3" />
+                                <h3 className="text-xl font-black text-white mb-1">ยังไม่มีห้องเปิดอยู่ในตอนนี้</h3>
+                                <p className="text-white/75 text-sm font-semibold mb-5">
+                                    กดสร้างห้องใหม่ เลือกด่าน ใส่บอท แล้วเริ่มแข่งได้เลย!
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => openCreateModal(filterGame === 'space-quiz' ? 'space-quiz' : 'kart-rally')}
+                                    className="px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-base shadow-lg inline-flex items-center gap-2 cursor-pointer"
+                                >
+                                    <Plus className="w-5 h-5" strokeWidth={3} />
+                                    <span>สร้างห้องแรกเลย</span>
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                {filteredRooms.map((room) => {
+                                    const meta = getGameMeta(room.game_type);
+                                    const isPlaying = room.status === 'playing';
+                                    const roster = room.players || [];
+                                    const bots = roster.filter((p) => p.is_bot).length;
+                                    const humans = roster.length - bots;
+                                    const isMyActive = activeRoom?.id === room.id;
+
+                                    return (
+                                        <div
+                                            key={room.id}
+                                            className={`rounded-2xl overflow-hidden border-2 bg-slate-950/75 flex flex-col shadow-xl transition-transform hover:-translate-y-0.5 ${
+                                                isPlaying ? 'border-rose-400/50' : 'border-emerald-400/50'
+                                            }`}
+                                        >
+                                            {/* Colored Game Logo Bar */}
+                                            <div className={`px-4 py-2.5 bg-gradient-to-r ${meta.headerGradient} flex items-center justify-between gap-2`}>
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span className="w-7 h-7 rounded-lg bg-black/25 flex items-center justify-center shrink-0">
+                                                        {meta.type === 'kart-rally' ? (
+                                                            <Flag className="w-4 h-4 text-white" />
+                                                        ) : (
+                                                            <Rocket className="w-4 h-4 text-white" />
+                                                        )}
+                                                    </span>
+                                                    <span className="font-black text-white text-sm truncate">{meta.title}</span>
+                                                </div>
+                                                <span className="text-[11px] font-black px-2 py-0.5 rounded bg-black/30 text-white shrink-0">
+                                                    #{room.id}
+                                                </span>
+                                            </div>
+
+                                            {/* Clear Status Bar */}
+                                            <div
+                                                className={`px-4 py-1.5 text-xs font-black flex items-center justify-between ${
+                                                    isPlaying
+                                                        ? 'bg-rose-500/25 text-rose-200 border-b border-rose-400/25'
+                                                        : 'bg-emerald-500/20 text-emerald-200 border-b border-emerald-400/25'
+                                                }`}
+                                            >
+                                                <span>
+                                                    {isPlaying ? '🔴 กำลังแข่ง • เริ่มไปแล้ว' : '🟢 รอผู้เล่น • เปิดรับคนเข้าห้อง'}
+                                                </span>
+                                                <span>
+                                                    {roster.length}/{room.max_players}
+                                                </span>
+                                            </div>
+
+                                            {/* Room Body */}
+                                            <div className="p-4 flex flex-col flex-1 gap-3">
+                                                <div className="flex items-center gap-2 text-amber-200 font-black text-sm">
+                                                    <MapPin className="w-4 h-4 shrink-0" />
+                                                    <span className="truncate">{room.map_label || room.map_id}</span>
+                                                </div>
+
+                                                <div className="text-xs text-white/75 font-semibold">
+                                                    หัวหน้าห้อง: <span className="text-white font-bold">{room.host_name}</span>
+                                                </div>
+
+                                                {/* Player & Bot Pills */}
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {roster.map((p, i) => (
+                                                        <span
+                                                            key={p.id || i}
+                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                                                p.is_bot
+                                                                    ? 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                                                                    : 'bg-sky-500/15 border-sky-400/30 text-sky-200'
+                                                            }`}
+                                                        >
+                                                            {p.is_bot ? <Bot className="w-3 h-3" /> : <User className="w-3 h-3" />}
+                                                            <span className="truncate max-w-[90px]">{p.name}</span>
+                                                        </span>
+                                                    ))}
+                                                </div>
+
+                                                <div className="mt-auto pt-2 flex items-center justify-between gap-2 text-xs text-white/60">
+                                                    <span>👤 {humans} คน • 🤖 {bots} บอท</span>
+                                                    {isMyActive ? (
+                                                        <span className="px-3 py-1.5 rounded-xl bg-amber-400/20 text-amber-200 font-black">
+                                                            อยู่ในห้องนี้
+                                                        </span>
+                                                    ) : isPlaying ? (
+                                                        <span className="px-3 py-1.5 rounded-xl bg-white/10 text-white/50 font-bold">
+                                                            เริ่มไปแล้ว
+                                                        </span>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            disabled={actionBusy}
+                                                            onClick={() => handleJoinRoom(room)}
+                                                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm cursor-pointer shadow"
+                                                        >
+                                                            เข้าร่วมห้อง
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                 </div>
-
-                {/* Floating dots */}
-                {[
-                    { left: '8%', delay: '0s', dur: '7s', size: 10, color: '#ffcc00' },
-                    { left: '20%', delay: '1.5s', dur: '9s', size: 7, color: '#ff6b8a' },
-                    { left: '35%', delay: '0.8s', dur: '6s', size: 12, color: '#22c55e' },
-                    { left: '55%', delay: '2.2s', dur: '8s', size: 8, color: '#00b4d8' },
-                    { left: '70%', delay: '0.3s', dur: '10s', size: 6, color: '#fbbf24' },
-                    { left: '85%', delay: '1.8s', dur: '7.5s', size: 11, color: '#a855f7' },
-                    { left: '92%', delay: '0.9s', dur: '8.5s', size: 7, color: '#ff9800' },
-                ].map((dot, i) => (
-                    <div
-                        key={i}
-                        aria-hidden="true"
-                        style={{
-                            position: 'absolute',
-                            bottom: '-20px',
-                            left: dot.left,
-                            width: dot.size,
-                            height: dot.size,
-                            borderRadius: '50%',
-                            background: dot.color,
-                            pointerEvents: 'none',
-                            animation: `ecFloat ${dot.dur} ${dot.delay} ease-in infinite`,
-                            willChange: 'transform, opacity',
-                            opacity: 0.75,
-                        }}
-                    />
-                ))}
-
-                {mode ? renderGameList() : renderLobby()}
 
                 <ArcadeChat />
             </div>

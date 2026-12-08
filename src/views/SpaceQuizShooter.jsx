@@ -258,7 +258,7 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
-export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-shooter', initialPlayMode = 'solo' } = {}) {
+export default function SpaceQuizShooter({ onExit = null, onRaceFinish = null, gameId = 'space-quiz-shooter', initialPlayMode = 'solo', questionLimit = 10 } = {}) {
     const navigate = useNavigate();
     const handleExit = useCallback(() => {
         if (typeof onExit === 'function') {
@@ -696,6 +696,10 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
             // ignore cross-origin postMessage errors
         }
 
+        if (typeof onRaceFinish === 'function') {
+            try { onRaceFinish(submitScore); } catch { /* ignore */ }
+        }
+
         // Save score directly to Arcade D1 backend & load top leaderboard
         (async () => {
             setScoreSaveStatus('saving');
@@ -715,7 +719,7 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
                 // ignore leaderboard fetch errors
             }
         })();
-    }, [emitLobbyMessage, emitRoomMessage, gameId, syncMultiScoresUI]);
+    }, [emitLobbyMessage, emitRoomMessage, gameId, onRaceFinish, syncMultiScoresUI]);
 
     const advanceQuestion = useCallback(() => {
         const g = gameRef.current;
@@ -847,15 +851,16 @@ export default function SpaceQuizShooter({ onExit = null, gameId = 'space-quiz-s
     }, [spawnChoiceMeteors, syncMultiScoresUI]);
 
     const startGame = useCallback(() => {
+        const limit = Math.max(5, Math.min(30, Number(questionLimit) || 10));
         // Prefer unseen questions first so rounds don't repeat!
         const unseen = questionPool.filter((q) => !seenQuestionIdsRef.current.has(q.id));
-        let sourcePool = unseen.length >= 10 ? unseen : questionPool;
-        if (unseen.length < 10) {
+        let sourcePool = unseen.length >= limit ? unseen : questionPool;
+        if (unseen.length < limit) {
             seenQuestionIdsRef.current.clear();
             // Refresh a new random batch from D1 in the background for next round
             loadRandomQuestions();
         }
-        const deck = shuffleArray(sourcePool).slice(0, Math.min(10, sourcePool.length));
+        const deck = shuffleArray(sourcePool).slice(0, Math.min(limit, sourcePool.length));
         deck.forEach((q) => seenQuestionIdsRef.current.add(q.id));
         const g = gameRef.current;
         g.running = true;
