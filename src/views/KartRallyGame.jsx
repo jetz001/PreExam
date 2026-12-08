@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import examService from '../services/examService';
 import api from '../services/api';
+import { KART_COLOR_THEMES, styleKartGlbModel, buildDisneyDriver3D } from '../utils/kartBuilder3D';
 
 /* ─────────────────────────────────────────────
    Exported Course / Map Definitions
@@ -79,12 +80,7 @@ export const KART_MAPS = [
 
 const ASSET_ROOT = '/arcade/kart-gp';
 
-const KART_THEMES = [
-    { glb: 'models/karts/kart-oobi.glb', color: 0xef4444, hex: '#ef4444', earColor: 0x1e293b, capColor: 0xef4444, label: 'YOU' },
-    { glb: 'models/karts/kart-oodi.glb', color: 0x22c55e, hex: '#22c55e', earColor: 0x78350f, capColor: 0x22c55e, label: 'MILO' },
-    { glb: 'models/karts/kart-ooli.glb', color: 0x3b82f6, hex: '#3b82f6', earColor: 0x312e81, capColor: 0x3b82f6, label: 'LUNA' },
-    { glb: 'models/karts/kart-oopi.glb', color: 0xeab308, hex: '#eab308', earColor: 0x451a03, capColor: 0xf59e0b, label: 'BRUNO' },
-];
+const KART_THEMES = KART_COLOR_THEMES;
 
 const ITEMS_META = {
     SHELL: { icon: '🐢', label: 'SHELL', color: 'from-emerald-400 to-green-600', desc: 'ยิงกระดองใส่คู่แข่งข้างหน้า' },
@@ -844,7 +840,7 @@ export default function KartRallyGame({
             const root = new THREE.Group();
 
             // Cute Disney 3D Driver
-            const driver = buildDisneyDriver(theme);
+            const driver = buildDisneyDriver3D(theme);
             root.add(driver);
 
             // Temporary sleek 3D kart body until GLB finishes loading
@@ -1060,19 +1056,13 @@ export default function KartRallyGame({
 
             if (disposed) return;
 
-            // Attach loaded 3D Kart GLB models
+            // Attach loaded 3D Kart GLB models (strip default white-ball character + distinct paint per kart)
             karts.forEach((k, idx) => {
                 const glb = kartModels[idx];
                 if (glb) {
-                    const model = glb.clone();
+                    const model = styleKartGlbModel(glb, k.theme);
                     model.scale.setScalar(1.35);
                     model.rotation.y = Math.PI; // face forward (-Z)
-                    model.traverse((n) => {
-                        if (n.isMesh) {
-                            n.castShadow = true;
-                            n.receiveShadow = true;
-                        }
-                    });
                     k.root.remove(k.fallbackBody);
                     k.root.add(model);
                 }

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ChevronLeft, ChevronRight, TrendingUp } from 'lucide-react';
+import { KART_COLOR_THEMES, styleKartGlbModel, buildDisneyDriver3D } from '../utils/kartBuilder3D';
 
 /* ─────────────────────────────────────────────
    Real 3D Three.js Diorama Cover for Kart GP
@@ -135,24 +136,24 @@ function Kart3DHeroArt({ variant = 0 }) {
             ]);
             if (disposed) return;
 
-            if (k1) {
-                k1.scale.setScalar(1.75);
-                k1.position.set(0.2, 0.05, 1.4);
-                k1.rotation.y = Math.PI - 0.16;
-                kartsGroup.add(k1);
-            }
-            if (k2) {
-                k2.scale.setScalar(1.55);
-                k2.position.set(-2.9, 0.05, -2.5);
-                k2.rotation.y = Math.PI + 0.1;
-                kartsGroup.add(k2);
-            }
-            if (k3) {
-                k3.scale.setScalar(1.55);
-                k3.position.set(3.0, 0.05, -4.2);
-                k3.rotation.y = Math.PI - 0.12;
-                kartsGroup.add(k3);
-            }
+            const mountStyledKart = (glb, theme, scale, pos, rotY) => {
+                if (!glb) return;
+                const holder = new THREE.Group();
+                const body = styleKartGlbModel(glb, theme);
+                body.scale.setScalar(scale);
+                body.rotation.y = Math.PI;
+                holder.add(body);
+                const driver = buildDisneyDriver3D(theme);
+                driver.scale.setScalar(scale * 0.72);
+                holder.add(driver);
+                holder.position.set(pos[0], pos[1], pos[2]);
+                holder.rotation.y = rotY;
+                kartsGroup.add(holder);
+            };
+
+            mountStyledKart(k1, KART_COLOR_THEMES[0], 1.7, [0.2, 0.05, 1.4], -0.14); // Red Hero
+            mountStyledKart(k2, KART_COLOR_THEMES[1], 1.5, [-2.9, 0.05, -2.5], 0.1); // Green Rival
+            mountStyledKart(k3, KART_COLOR_THEMES[2], 1.5, [3.0, 0.05, -4.2], -0.12); // Blue Rival
             if (tree) {
                 for (let z = -34; z <= 4; z += 8) {
                     const tL = tree.clone();
