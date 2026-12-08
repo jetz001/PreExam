@@ -198,6 +198,68 @@ export default function Arcade() {
         return () => clearInterval(timer);
     }, [activeRoom, playingSession, player.id, fetchRooms, showToast]);
 
+    // Host Heartbeat + Auto-Close Room on Mobile App Minimize / Tab Close (pagehide / visibilitychange)
+    useEffect(() => {
+        const hostedRoomId =
+            playingSession?.isHost && playingSession?.roomId
+                ? playingSession.roomId
+                : activeRoom?.host_id === player.id
+                ? activeRoom.id
+                : null;
+        if (!hostedRoomId) return;
+
+        // Keep room alive while host is actively playing/waiting
+        const hbTimer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            api.post(`/arcade/rooms/${hostedRoomId}/heartbeat`).catch(() => {});
+        }, 20000);
+
+        const getFinishUrl = () => {
+            const base = (api.defaults.baseURL || '/api').replace(/\/$/, '');
+            return `${base}/arcade/rooms/${hostedRoomId}/finish`;
+        };
+
+        const beaconClose = () => {
+            const url = getFinishUrl();
+            try {
+                if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+                    navigator.sendBeacon(url, new Blob(['{}'], { type: 'application/json' }));
+                    return;
+                }
+            } catch {
+                // fallback below
+            }
+            try {
+                fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
+            } catch {
+                // ignore
+            }
+        };
+
+        const onPageHide = () => {
+            beaconClose();
+        };
+
+        // On mobile, minimizing/switching apps fires visibilitychange -> hidden
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden' && playingSession?.isHost) {
+                beaconClose();
+                setPlayingSession(null);
+            }
+        };
+
+        window.addEventListener('pagehide', onPageHide);
+        window.addEventListener('beforeunload', onPageHide);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        return () => {
+            clearInterval(hbTimer);
+            window.removeEventListener('pagehide', onPageHide);
+            window.removeEventListener('beforeunload', onPageHide);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
+    }, [playingSession, activeRoom, player.id]);
+
     // Escape key closes modals
     useEffect(() => {
         const handleKey = (e) => {
@@ -1056,6 +1118,21 @@ export default function Arcade() {
                                                         <span className="px-3 py-1.5 rounded-xl bg-amber-400/20 text-amber-200 font-black">
                                                             อยู่ในห้องนี้
                                                         </span>
+                                                    ) : room.host_id === player.id ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled={actionBusy}
+                                                            onClick={async () => {
+                                                                try {
+                                                                    await api.post(`/arcade/rooms/${room.id}/finish`);
+                                                                    showToast(`ปิดห้อง #${room.id} แล้ว`, 'info');
+                                                                    fetchRooms(true);
+                                                                } catch { /* ignore */ }
+                                                            }}
+                                                            className="px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-400/40 font-black text-xs cursor-pointer transition-colors"
+                                                        >
+                                                            ปิดห้อง
+                                                        </button>
                                                     ) : isPlaying ? (
                                                         <span className="px-3 py-1.5 rounded-xl bg-white/10 text-white/50 font-bold">
                                                             เริ่มไปแล้ว

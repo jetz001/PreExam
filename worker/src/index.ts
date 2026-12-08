@@ -3131,11 +3131,14 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
           return json({ success: true, data: games });
         }
 
-        // /api/arcade/rooms (Unified Live Lobby: list, create, join, bots, start, finish/delete)
+        // /api/arcade/rooms (Unified Live Lobby: list, create, join, bots, start, heartbeat, finish/delete)
         if (url.pathname === "/api/arcade/rooms" && request.method === "GET") {
           try {
-            const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-            await env.DB.prepare("DELETE FROM arcade_rooms WHERE updated_at < ?").bind(cutoff).run();
+            const playingCutoff = new Date(Date.now() - 75 * 1000).toISOString();
+            const waitingCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+            await env.DB.prepare(
+              "DELETE FROM arcade_rooms WHERE (status = 'playing' AND updated_at < ?) OR (status = 'waiting' AND updated_at < ?)"
+            ).bind(playingCutoff, waitingCutoff).run();
             const { results } = await env.DB.prepare(
               "SELECT * FROM arcade_rooms ORDER BY CASE status WHEN 'waiting' THEN 0 ELSE 1 END, created_at DESC LIMIT 30"
             ).all();
@@ -3256,6 +3259,11 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             await env.DB.prepare("UPDATE arcade_rooms SET status = 'playing', updated_at = ? WHERE id = ?")
               .bind(now, roomId).run();
             return json({ success: true, data: { ...row, status: "playing", players, updated_at: now } });
+          }
+          if (request.method === "POST" && action === "heartbeat") {
+            await env.DB.prepare("UPDATE arcade_rooms SET updated_at = ? WHERE id = ?")
+              .bind(now, roomId).run();
+            return json({ success: true, updated_at: now });
           }
         }
 
