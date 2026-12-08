@@ -106,17 +106,26 @@ const FALLBACK_QUIZ = [
     { q: 'พ.ร.ฎ. บ้านเมืองที่ดี พ.ศ. 2546 มีเป้าหมายกี่ประการ?', correct: '7 ประการ', wrong: '4 ประการ' },
 ];
 
-const CALC_REGEX = /คำนวณ|อนุกรม|ร้อยละ|เปอร์เซ็นต์|สมการ|คณิต|ตาราง|เงื่อนไขสัญลักษณ์|สดมภ์|พื้นที่|ปริมาตร|อัตราส่วน|ค่าเฉลี่ย|ความน่าจะเป็น|ดอกเบี้ย|กำไร|ขาดทุน|[+\-×÷=^√%<>≤≥]|\d+\s*[+\-*/×÷]\s*\d+/i;
+const CALC_SUBJECT_REGEX = /คณิต|คำนวณ|วิเคราะห์|อนุกรม|ตาราง|เงื่อนไข|สดมภ์|อุปมา|เหตุผล|math|numeric|logic|quant/i;
+const CALC_REGEX = /คำนวณ|อนุกรม|ร้อยละ|เปอร์เซ็นต์|สมการ|คณิต|ตาราง|เงื่อนไขสัญลักษณ์|สดมภ์|พื้นที่|ปริมาตร|อัตราส่วน|สัดส่วน|ค่าเฉลี่ย|มัธยฐาน|ฐานนิยม|ความน่าจะเป็น|ดอกเบี้ย|กำไร|ขาดทุน|ต้นทุน|ส่วนลด|ราคาขาย|อัตราเร็ว|ความเร็ว|ระยะทาง|เส้นรอบ|สามเหลี่ยม|สี่เหลี่ยม|วงกลม|ผลบวก|ผลต่าง|ผลคูณ|ผลหาร|จำนวนเต็ม|เศษส่วน|ทศนิยม|ตัวเลข|เลขโดด|ห\.ร\.ม\.|ค\.ร\.น\.|ยกกำลัง|รากที่|กี่บาท|กี่กิโล|กี่เมตร|กี่ซม|กี่ชั่วโมง|กี่นาที|กี่เท่า|กี่เปอร์เซ็นต์|มากกว่าอยู่|น้อยกว่าอยู่|รวมกันได้|เหลือเงิน|แบ่งเงิน|[+\-×÷=^√%<>≤≥/*]|\b[xyz]\b/i;
+const NUMERIC_CHOICE_REGEX = /^[\s฿$€+-]*\d[\d,.\s/]*(\s*(บาท|คน|ตัว|ชิ้น|อัน|ลูก|ใบ|เล่ม|กม\.?|เมตร|ม\.|ซม\.|ชม\.|นาที|วินาที|วัน|เดือน|ปี|%|เท่า|ตาราง|ลบ\.|ตร\.|กก\.|กรัม|ลิตร|องศา|คะแนน|ข้อ))?$/i;
+
+function hasMathNumbers(text) {
+    // Allow a single Thai year (พ.ศ. 25xx) or single section/article number, reject any question with 2+ numbers
+    const stripped = text.replace(/พ\.ศ\.\s*25\d{2}/g, '').replace(/มาตรา\s*\d+/g, '');
+    const nums = stripped.match(/\d+(\.\d+)?/g);
+    return Array.isArray(nums) && nums.length >= 2;
+}
 
 function filterNonCalcQuestions(rows) {
     if (!Array.isArray(rows)) return [];
     const out = [];
     for (const r of rows) {
         const qText = String(r.question_text || r.question || '').replace(/\s+/g, ' ').trim();
-        const subj = String(r.subject || r.category || '').toLowerCase();
+        const metaStr = `${r.subject || ''} ${r.category || ''} ${r.topic || ''} ${r.sub_topic || ''}`;
         if (!qText || qText.length < 10 || qText.length > 95) continue;
-        if (subj.includes('คณิต') || subj.includes('คำนวณ') || subj.includes('math')) continue;
-        if (CALC_REGEX.test(qText)) continue;
+        if (CALC_SUBJECT_REGEX.test(metaStr)) continue;
+        if (CALC_REGEX.test(qText) || hasMathNumbers(qText)) continue;
 
         let choicesObj = r.choices;
         if (typeof choicesObj === 'string') {
@@ -124,14 +133,18 @@ function filterNonCalcQuestions(rows) {
         }
         if (!choicesObj || typeof choicesObj !== 'object') continue;
 
+        const allChoices = Object.values(choicesObj).map((v) => String(v || '').replace(/\s+/g, ' ').trim());
+        // If most choices are pure numbers / money / units, it's a calculation question — skip!
+        if (allChoices.some((c) => NUMERIC_CHOICE_REGEX.test(c))) continue;
+
         const ansKey = String(r.correct_answer || r.answer || '').trim().toUpperCase();
         const correctText = String(choicesObj[ansKey] || '').replace(/\s+/g, ' ').trim();
-        if (!correctText || correctText.length > 28 || CALC_REGEX.test(correctText)) continue;
+        if (!correctText || correctText.length > 28 || CALC_REGEX.test(correctText) || NUMERIC_CHOICE_REGEX.test(correctText)) continue;
 
         const wrongCandidates = Object.entries(choicesObj)
             .filter(([k, v]) => k.toUpperCase() !== ansKey && v)
             .map(([, v]) => String(v).replace(/\s+/g, ' ').trim())
-            .filter((t) => t.length > 0 && t.length <= 28 && !CALC_REGEX.test(t));
+            .filter((t) => t.length > 0 && t.length <= 28 && !CALC_REGEX.test(t) && !NUMERIC_CHOICE_REGEX.test(t));
 
         if (wrongCandidates.length === 0) continue;
         const wrongText = wrongCandidates[Math.floor(Math.random() * wrongCandidates.length)];
