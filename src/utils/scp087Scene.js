@@ -256,16 +256,16 @@ function createHorrorConcreteTexture() {
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    // Cold decayed asylum concrete
-    ctx.fillStyle = '#2d3036';
+    // Visible weathered asylum concrete (readable under Three.js physical lighting)
+    ctx.fillStyle = '#565b66';
     ctx.fillRect(0, 0, 512, 512);
 
     // Coarse distressed concrete grain
     for (let i = 0; i < 9000; i++) {
         const x = Math.random() * 512;
         const y = Math.random() * 512;
-        const v = 24 + Math.floor(Math.random() * 38);
-        ctx.fillStyle = `rgb(${v},${v + 1},${v + 2})`;
+        const v = 64 + Math.floor(Math.random() * 44);
+        ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
         ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
 
@@ -682,7 +682,7 @@ function createHangingBulbFixture(cordLen, bulbColorHex, lightColorHex, intensit
     cage.position.y = -cordLen - 0.09;
     fixture.add(cage);
 
-    const light = new THREE.PointLight(lightColorHex, intensity, distance, 1.6);
+    const light = new THREE.PointLight(lightColorHex, intensity, distance, 1.0);
     light.position.y = -cordLen - 0.16;
     fixture.add(light);
 
@@ -843,15 +843,15 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffcc80, 3.6, 9.5);
+    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd699, 10.0, 12.0);
     paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
-    const stairBulbFixture = createHangingBulbFixture(1.0, 0xcbd5e1, 0x94a3b8, 2.5, 13.5);
+    const stairBulbFixture = createHangingBulbFixture(1.0, 0xe2e8f0, 0xcbd5e1, 12.0, 18.0);
     stairBulbFixture.fixture.position.set(0, 6.0, 6.6);
     group.add(stairBulbFixture.fixture);
 
-    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0x94a3b8, 2.2, 14.5);
+    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0xe2e8f0, 14.0, 22.0);
     landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.6);
     group.add(landingBulbFixture.fixture);
 

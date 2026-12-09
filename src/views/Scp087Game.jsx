@@ -999,10 +999,10 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x050608);
-        scene.fog = new THREE.FogExp2(0x050608, 0.058);
+        scene.background = new THREE.Color(0x0c0e14);
+        scene.fog = new THREE.FogExp2(0x0c0e14, 0.036);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 50);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 55);
         camera.rotation.order = 'YXZ';
 
         const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
@@ -1013,18 +1013,18 @@ export default function Scp087Game({
         renderer.setSize(width, height);
         renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 1.38;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // Balanced spooky lighting: landing chamber is readable, corridors plunge into pitch black
-        const hemi = new THREE.HemisphereLight(0x64748b, 0x16171f, 0.52);
+        // Clear, moody horror lighting (readable concrete room, pitch-black inside walk-in tunnels!)
+        const hemi = new THREE.HemisphereLight(0xb0c4de, 0x2d313d, 1.35);
         scene.add(hemi);
-        const ambient = new THREE.AmbientLight(0x282d3a, 0.45);
+        const ambient = new THREE.AmbientLight(0x525866, 1.05);
         scene.add(ambient);
 
-        // Eerie visibility beam (dims to 0 as you walk deep into a dark corridor)
-        const flashlight = new THREE.SpotLight(0xffe9c7, 9.5, 22.0, Math.PI / 4.0, 0.68, 1.3);
+        // Proper physical-intensity camera beam (dims to 0 deep inside tunnels)
+        const flashlight = new THREE.SpotLight(0xfff1d6, 22.0, 28.0, Math.PI / 3.4, 0.65, 1.0);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
@@ -1201,12 +1201,12 @@ export default function Scp087Game({
             // Update bots
             updateBots(dt);
 
-            // Flicker hanging stairwell bulb & sway center horror lamp for cinematic dread
+            // Flicker hanging stairwell bulb & sway center horror lamp
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
-            const isDim = flicker > 0.86;
-            chamber.stairBulb.intensity = isDim ? 0.2 : 1.35 + Math.sin(now * 0.004) * 0.2;
+            const isDim = flicker > 0.9;
+            chamber.stairBulb.intensity = isDim ? 4.0 : 12.0 + Math.sin(now * 0.004) * 1.2;
             if (chamber.stairBulbMat) {
-                chamber.stairBulbMat.color.setHex(isDim ? 0x1e293b : 0x94a3b8);
+                chamber.stairBulbMat.color.setHex(isDim ? 0x64748b : 0xe2e8f0);
             }
             if (chamber.landingBulbFixture) {
                 chamber.landingBulbFixture.rotation.z = Math.sin(now * 0.0014) * 0.055;
@@ -1305,9 +1305,9 @@ export default function Scp087Game({
                         openDoor(tunnelIdx);
                     }
                 }
-                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.058 + tunnelDepthRatio * 0.34, dt * 6);
-                const baseBeam = flashlightRef.current ? 9.5 : 0;
-                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.95);
+                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.036 + tunnelDepthRatio * 0.36, dt * 6);
+                const baseBeam = flashlightRef.current ? 22.0 : 0;
+                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.96);
                 chamber.entityMesh.visible = false;
                 ghostCtrl.hide();
 
@@ -1661,11 +1661,11 @@ export default function Scp087Game({
             {/* 3D WebGL Viewport */}
             <div ref={mountRef} className="w-full h-full" />
 
-            {/* Subtle dark horror vignette + rising red tension pulse */}
+            {/* Subtle horror vignette (keeps center & walls clearly visible) */}
             <div
                 className="pointer-events-none fixed inset-0 transition-opacity duration-500"
                 style={{
-                    background: `radial-gradient(circle at center, transparent 52%, rgba(${Math.round(40 + (currentFloor / totalFloors) * 95)},0,0,${0.48 + (currentFloor / totalFloors) * 0.28}) 100%)`,
+                    background: `radial-gradient(circle at center, transparent 62%, rgba(${Math.round(30 + (currentFloor / totalFloors) * 70)},0,0,${0.26 + (currentFloor / totalFloors) * 0.16}) 100%)`,
                 }}
             />
 
