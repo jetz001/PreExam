@@ -22,7 +22,7 @@ export const AuthProvider = ({ children }) => {
                         const guestConfig = await authService.guestLogin();
                         currentUser = guestConfig.user;
                     } catch (guestError) {
-                        console.error("Guest login failed during init", guestError);
+                        console.warn("Guest login skipped during init:", guestError?.response?.status || guestError?.message);
                     }
                 }
 

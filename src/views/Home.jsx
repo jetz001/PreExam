@@ -16,30 +16,8 @@ import {
 } from 'lucide-react';
 import HomeNavbar from '../components/HomeNavbar';
 import BrandLogo from '../components/common/BrandLogo';
+import PreExamBgCanvas from '../components/common/PreExamBgCanvas';
 import publicService from '../services/publicService';
-
-/* ── Confetti particle ── */
-function useConfetti() {
-  const [dots, setDots] = useState([]);
-  useEffect(() => {
-    const colors = ['#ff3366', '#ffcc00', '#00e5ff', '#66ff66', '#ff66ff', '#ff9900'];
-    const shapes = ['circle', 'rect', 'triangle'];
-    setDots(
-      Array.from({ length: 34 }, (_, i) => ({
-        id: i,
-        x: Math.random() * 100,
-        y: -10 - Math.random() * 30,
-        size: 8 + Math.random() * 11,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        shape: shapes[Math.floor(Math.random() * shapes.length)],
-        dur: 4.5 + Math.random() * 5,
-        delay: Math.random() * 6,
-        swing: (Math.random() - 0.5) * 120,
-      }))
-    );
-  }, []);
-  return dots;
-}
 
 function HeroBrandEmblem() {
   return (
@@ -92,7 +70,7 @@ const Home = () => {
   const [soloHover, setSoloHover] = useState(false);
   const [groupHover, setGroupHover] = useState(false);
   const [arcadeHover, setArcadeHover] = useState(false);
-  const dots = useConfetti();
+  const activeHoverMode = soloHover ? 'solo' : groupHover ? 'group' : arcadeHover ? 'arcade' : 'idle';
 
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 60);
@@ -104,25 +82,6 @@ const Home = () => {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Sarabun:wght@500;600;700;800&display=swap');
 
-        @keyframes blobDrift1 {
-          0%,100% { transform: translate(0,0) scale(1); }
-          33%      { transform: translate(40px,-30px) scale(1.06); }
-          66%      { transform: translate(-20px,20px) scale(0.96); }
-        }
-        @keyframes blobDrift2 {
-          0%,100% { transform: translate(0,0) scale(1); }
-          40%      { transform: translate(-50px,40px) scale(1.08); }
-          70%      { transform: translate(30px,-20px) scale(0.94); }
-        }
-        @keyframes blobDrift3 {
-          0%,100% { transform: translate(0,0) scale(1); }
-          50%      { transform: translate(20px,50px) scale(1.1); }
-        }
-        @keyframes fall {
-          0%   { transform: translateY(0) rotate(0deg) translateX(0); opacity: 1; }
-          80%  { opacity: 1; }
-          100% { transform: translateY(110vh) rotate(720deg) translateX(var(--swing)); opacity: 0; }
-        }
         @keyframes titlePop {
           0%   { transform: scale(0.6) rotate(-4deg); opacity: 0; }
           70%  { transform: scale(1.06) rotate(1deg); opacity: 1; }
@@ -284,79 +243,8 @@ const Home = () => {
       >
         <HomeNavbar />
 
-        {/* ── Ambient Blobs ── */}
-        <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-          <div
-            style={{
-              position: 'absolute',
-              top: '-18%',
-              left: '-12%',
-              width: '65vw',
-              height: '65vw',
-              maxWidth: 700,
-              maxHeight: 700,
-              borderRadius: '50%',
-              background: 'radial-gradient(circle at 40% 40%, #8b2fc9 0%, #6b21a8 60%, transparent 100%)',
-              animation: 'blobDrift1 14s ease-in-out infinite',
-              willChange: 'transform',
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              bottom: '-20%',
-              right: '-10%',
-              width: '70vw',
-              height: '70vw',
-              maxWidth: 750,
-              maxHeight: 750,
-              borderRadius: '50%',
-              background: 'radial-gradient(circle at 60% 60%, #7c3aed 0%, #5b21b6 55%, transparent 100%)',
-              animation: 'blobDrift2 17s ease-in-out infinite',
-              willChange: 'transform',
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              top: '30%',
-              right: '5%',
-              width: '40vw',
-              height: '40vw',
-              maxWidth: 450,
-              maxHeight: 450,
-              borderRadius: '50%',
-              background: 'radial-gradient(circle at 50% 50%, #9333ea 0%, #7e22ce 50%, transparent 100%)',
-              animation: 'blobDrift3 11s ease-in-out infinite',
-              willChange: 'transform',
-            }}
-          />
-        </div>
-
-        {/* ── Confetti ── */}
-        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-          {dots.map((d) => (
-            <div
-              key={d.id}
-              style={{
-                position: 'absolute',
-                left: `${d.x}%`,
-                top: `${d.y}%`,
-                width: d.size,
-                height: d.size,
-                background: d.shape !== 'triangle' ? d.color : 'transparent',
-                borderRadius: d.shape === 'circle' ? '50%' : d.shape === 'rect' ? '3px' : 0,
-                borderLeft: d.shape === 'triangle' ? `${d.size / 2}px solid transparent` : undefined,
-                borderRight: d.shape === 'triangle' ? `${d.size / 2}px solid transparent` : undefined,
-                borderBottom: d.shape === 'triangle' ? `${d.size}px solid ${d.color}` : undefined,
-                '--swing': `${d.swing}px`,
-                animation: `fall ${d.dur}s ${d.delay}s ease-in infinite`,
-                willChange: 'transform, opacity',
-                opacity: 0.78,
-              }}
-            />
-          ))}
-        </div>
+        {/* ── Interactive GLSL Liquid Aurora & Soft Bokeh Background (.js WebGL) ── */}
+        <PreExamBgCanvas hoverMode={activeHoverMode} />
 
         {/* ── MAIN CONTENT ── */}
         <div
