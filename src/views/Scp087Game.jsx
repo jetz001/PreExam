@@ -999,10 +999,10 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x020204);
-        scene.fog = new THREE.FogExp2(0x020204, 0.088);
+        scene.background = new THREE.Color(0x050608);
+        scene.fog = new THREE.FogExp2(0x050608, 0.058);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 45);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 50);
         camera.rotation.order = 'YXZ';
 
         const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
@@ -1013,16 +1013,18 @@ export default function Scp087Game({
         renderer.setSize(width, height);
         renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 0.92;
+        renderer.toneMappingExposure = 1.08;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // True dark horror lighting — minimal ambient, moody shadows everywhere
-        const ambient = new THREE.AmbientLight(0x11131a, 0.22);
+        // Balanced spooky lighting: landing chamber is readable, corridors plunge into pitch black
+        const hemi = new THREE.HemisphereLight(0x64748b, 0x16171f, 0.52);
+        scene.add(hemi);
+        const ambient = new THREE.AmbientLight(0x282d3a, 0.45);
         scene.add(ambient);
 
-        // Dim, narrow eerie visibility cone (no bright floodlight)
-        const flashlight = new THREE.SpotLight(0xffe9c7, 6.2, 18.0, Math.PI / 4.4, 0.72, 1.45);
+        // Eerie visibility beam (dims to 0 as you walk deep into a dark corridor)
+        const flashlight = new THREE.SpotLight(0xffe9c7, 9.5, 22.0, Math.PI / 4.0, 0.68, 1.3);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
@@ -1303,9 +1305,9 @@ export default function Scp087Game({
                         openDoor(tunnelIdx);
                     }
                 }
-                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.088 + tunnelDepthRatio * 0.28, dt * 6);
-                const baseBeam = flashlightRef.current ? 6.2 : 0;
-                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.92);
+                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.058 + tunnelDepthRatio * 0.34, dt * 6);
+                const baseBeam = flashlightRef.current ? 9.5 : 0;
+                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.95);
                 chamber.entityMesh.visible = false;
                 ghostCtrl.hide();
 
@@ -1382,13 +1384,18 @@ export default function Scp087Game({
                 if (ghostCtrl.has3DModel()) {
                     chamber.entityMesh.visible = false;
                     ghostCtrl.root.visible = elapsed >= 0.28;
+                    // Silent Hill / Jacob's Ladder distorted twitching & unnatural lurching sprint!
+                    const twitch = Math.sin(elapsed * 55) * 0.14;
                     ghostCtrl.root.position.set(
-                        tunnelX + Math.sin(elapsed * 22) * 0.06,
-                        FLOOR_LAYOUT.LANDING_Y + Math.abs(Math.sin(elapsed * 18)) * 0.08,
+                        tunnelX + Math.sin(elapsed * 26) * 0.12,
+                        FLOOR_LAYOUT.LANDING_Y + Math.abs(Math.sin(elapsed * 20)) * 0.1,
                         ghostZ
                     );
-                    // Face directly toward the player (+Z)
-                    ghostCtrl.root.rotation.y = 0;
+                    ghostCtrl.root.rotation.set(
+                        0.12 + Math.sin(elapsed * 42) * 0.1,
+                        Math.sin(elapsed * 37) * 0.18,
+                        twitch
+                    );
                     ghostCtrl.updateMixer(dt);
 
                     ghostCtrl.strobeLight.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 2.4, Math.min(p.z - 0.5, ghostZ + 1.4));
