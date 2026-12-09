@@ -1078,13 +1078,16 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     group.add(sprite);
 
     const bones = {};
-    const restRot = {};
+    const restQuat = {};
+    const boneAxes = {};
     let walkPhase = Math.random() * Math.PI * 2;
     let breathPhase = Math.random() * Math.PI * 2;
     let moveBlend = 0;
     let lastX = null;
     let lastZ = null;
     let modelRoot = null;
+    const tmpQuat1 = new THREE.Quaternion();
+    const tmpQuat2 = new THREE.Quaternion();
 
     loadWorkerTemplate(avatarIndex).then((gltf) => {
         if (!gltf || !gltf.scene) return;
@@ -1101,8 +1104,9 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
                 }
             }
             if (node.isBone && node.name) {
-                bones[node.name] = node;
-                restRot[node.name] = { x: node.rotation.x, y: node.rotation.y, z: node.rotation.z };
+                const cleanKey = node.name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                bones[cleanKey] = node;
+                restQuat[cleanKey] = node.quaternion.clone();
             }
         });
 
@@ -1122,10 +1126,48 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
         model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
         model.updateMatrixWorld(true);
 
+        // Precompute character-space Right (X), Up (Y), Forward (Z) axes inside each bone's parent space!
+        // This guarantees arms lower straight down & legs swing cleanly forward regardless of Blender bone roll.
+        const modelInvQuat = new THREE.Quaternion();
+        model.getWorldQuaternion(modelInvQuat).invert();
+        Object.entries(bones).forEach(([key, bone]) => {
+            if (!bone.parent) return;
+            const parentWorldQ = new THREE.Quaternion();
+            bone.parent.getWorldQuaternion(parentWorldQ);
+            // Transform from model-local space -> parent-local space
+            const parentInModel = modelInvQuat.clone().multiply(parentWorldQ);
+            const invParent = parentInModel.clone().invert();
+            boneAxes[key] = {
+                right: new THREE.Vector3(1, 0, 0).applyQuaternion(invParent).normalize(),
+                up: new THREE.Vector3(0, 1, 0).applyQuaternion(invParent).normalize(),
+                fwd: new THREE.Vector3(0, 0, 1).applyQuaternion(invParent).normalize(),
+            };
+        });
+
         placeholder.visible = false;
         group.add(model);
         modelRoot = model;
     });
+
+    const applyBoneRot = (key, rotRight, rotUp, rotFwd) => {
+        const b = bones[key];
+        const rq = restQuat[key];
+        const ax = boneAxes[key];
+        if (!b || !rq || !ax) return;
+        b.quaternion.copy(rq);
+        if (rotFwd) {
+            tmpQuat1.setFromAxisAngle(ax.fwd, rotFwd);
+            b.quaternion.premultiply(tmpQuat1);
+        }
+        if (rotRight) {
+            tmpQuat2.setFromAxisAngle(ax.right, rotRight);
+            b.quaternion.premultiply(tmpQuat2);
+        }
+        if (rotUp) {
+            tmpQuat1.setFromAxisAngle(ax.up, rotUp);
+            b.quaternion.premultiply(tmpQuat1);
+        }
+    };
 
     const update = (dt, x, z) => {
         let speed = 0;
@@ -1142,41 +1184,27 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
             walkPhase += dt * Math.min(12, 5.5 + speed * 1.4);
         }
 
-        const stride = Math.sin(walkPhase) * 0.58 * moveBlend;
-        const oppStride = Math.sin(walkPhase + Math.PI) * 0.58 * moveBlend;
+        const stride = Math.sin(walkPhase) * 0.55 * moveBlend;
+        const oppStride = Math.sin(walkPhase + Math.PI) * 0.55 * moveBlend;
 
-        const setBoneX = (bName, delta) => {
-            if (bones[bName] && restRot[bName]) {
-                bones[bName].rotation.x = restRot[bName].x + delta;
-            }
-        };
-        const setBoneZ = (bName, delta) => {
-            if (bones[bName] && restRot[bName]) {
-                bones[bName].rotation.z = restRot[bName].z + delta;
-            }
-        };
+        // Lower arms cleanly down from T-pose (rotate around character forward axis) + natural walk swing!
+        applyBoneRot('upperarml', oppStride * 0.65, 0, -1.25);
+        applyBoneRot('upperarmr', stride * 0.65, 0, 1.25);
+        applyBoneRot('lowerarml', -0.22 - Math.max(0, -oppStride) * 0.45, 0, 0);
+        applyBoneRot('lowerarmr', -0.22 - Math.max(0, -stride) * 0.45, 0, 0);
 
-        // Relax arms down naturally from T-pose + swing during walk
-        setBoneZ('UpperArm.L', -1.15);
-        setBoneZ('UpperArm.R', 1.15);
-        setBoneX('UpperArm.L', oppStride * 0.65);
-        setBoneX('UpperArm.R', stride * 0.65);
-        setBoneX('LowerArm.L', -0.25 - Math.max(0, -oppStride) * 0.45);
-        setBoneX('LowerArm.R', -0.25 - Math.max(0, -stride) * 0.45);
+        // Realistic leg stride + backward knee bend
+        applyBoneRot('upperlegl', stride, 0, 0);
+        applyBoneRot('upperlegr', oppStride, 0, 0);
+        applyBoneRot('lowerlegl', Math.max(0, -stride * 0.85), 0, 0);
+        applyBoneRot('lowerlegr', Math.max(0, -oppStride * 0.85), 0, 0);
 
-        // Realistic leg stride + knee bend
-        setBoneX('UpperLeg.L', stride);
-        setBoneX('UpperLeg.R', oppStride);
-        setBoneX('LowerLeg.L', Math.max(0, -stride * 0.85));
-        setBoneX('LowerLeg.R', Math.max(0, -oppStride * 0.85));
+        // Idle chest breathing & subtle head look-around
+        applyBoneRot('chest', Math.sin(breathPhase) * 0.03 * (1 - moveBlend), 0, 0);
+        applyBoneRot('head', 0, Math.sin(breathPhase * 0.55) * 0.16 * (1 - moveBlend), 0);
 
-        // Subtle torso breathing & head look-around when idle
-        setBoneX('Chest', Math.sin(breathPhase) * 0.03 * (1 - moveBlend));
-        if (bones['Head'] && restRot['Head']) {
-            bones['Head'].rotation.y = restRot['Head'].y + Math.sin(breathPhase * 0.55) * 0.14 * (1 - moveBlend);
-        }
         if (modelRoot) {
-            modelRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.04 * moveBlend;
+            modelRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.045 * moveBlend;
         }
     };
 
