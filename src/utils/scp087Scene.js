@@ -41,8 +41,8 @@ export const FLOOR_LAYOUT = {
     PLAYER_EYE_HEIGHT: 1.68,
     DOOR_Z: -5.45,
     TUNNEL_END_Z: -11.4,
-    TUNNEL_TRIGGER_Z: -8.35,
-    TUNNEL_HALF_W: 0.88,
+    TUNNEL_TRIGGER_Z: -7.45,
+    TUNNEL_HALF_W: 0.94,
     DOOR_XS: [-4.5, -1.5, 1.5, 4.5],
     PAPER_POS: new THREE.Vector3(-4.15, 4.95, 2.3),
 };
@@ -87,9 +87,13 @@ export function clampPlayerPosition(x, z) {
             }
         });
 
-        if (nearestIdx >= 0 && nearestDist <= FLOOR_LAYOUT.TUNNEL_HALF_W - 0.05) {
+        // Smooth doorway funnel assist so mobile players never snag on tunnel corners!
+        if (nearestIdx >= 0 && nearestDist <= 1.25) {
             const cx = FLOOR_LAYOUT.DOOR_XS[nearestIdx];
-            const clampedX = Math.max(cx - FLOOR_LAYOUT.TUNNEL_HALF_W + 0.28, Math.min(cx + FLOOR_LAYOUT.TUNNEL_HALF_W - 0.28, x));
+            const nudgedX = nearestDist > FLOOR_LAYOUT.TUNNEL_HALF_W - 0.15
+                ? cx + Math.sign(x - cx) * (FLOOR_LAYOUT.TUNNEL_HALF_W - 0.18)
+                : x;
+            const clampedX = Math.max(cx - FLOOR_LAYOUT.TUNNEL_HALF_W + 0.22, Math.min(cx + FLOOR_LAYOUT.TUNNEL_HALF_W - 0.22, nudgedX));
             const clampedZ = Math.max(FLOOR_LAYOUT.TUNNEL_END_Z + 0.6, z);
             return { x: clampedX, z: clampedZ };
         }
@@ -696,15 +700,15 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffcc80, 4.4, 9.5);
+    const paperBulbFixture = createHangingBulbFixture(1.15, 0xf59e0b, 0xffb74d, 2.4, 7.5);
     paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
-    const stairBulbFixture = createHangingBulbFixture(1.0, 0xcbd5e1, 0x94a3b8, 3.0, 14.0);
+    const stairBulbFixture = createHangingBulbFixture(1.0, 0x94a3b8, 0x64748b, 1.3, 10.0);
     stairBulbFixture.fixture.position.set(0, 6.0, 6.6);
     group.add(stairBulbFixture.fixture);
 
-    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0x94a3b8, 2.6, 15.0);
+    const landingBulbFixture = createHangingBulbFixture(1.3, 0x78350f, 0x475569, 0.55, 8.5);
     landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.6);
     group.add(landingBulbFixture.fixture);
 

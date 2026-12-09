@@ -989,10 +989,10 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x06070a);
-        scene.fog = new THREE.FogExp2(0x06070a, 0.056);
+        scene.background = new THREE.Color(0x020204);
+        scene.fog = new THREE.FogExp2(0x020204, 0.088);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 55);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 45);
         camera.rotation.order = 'YXZ';
 
         const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
@@ -1003,18 +1003,16 @@ export default function Scp087Game({
         renderer.setSize(width, height);
         renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.15;
+        renderer.toneMappingExposure = 0.92;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // Scary cinematic contrast lighting (moody shadows + bright hanging bulbs & flashlight)
-        const hemi = new THREE.HemisphereLight(0x64748b, 0x14151c, isTouchDevice ? 0.95 : 0.65);
-        scene.add(hemi);
-        const ambient = new THREE.AmbientLight(0x282d38, isTouchDevice ? 0.75 : 0.55);
+        // True dark horror lighting — minimal ambient, moody shadows everywhere
+        const ambient = new THREE.AmbientLight(0x11131a, 0.22);
         scene.add(ambient);
 
-        // Clean camera-mounted subtle light beam (NO 3D handheld flashlight cylinder!)
-        const flashlight = new THREE.SpotLight(0xfff1d6, 12.0, 26.0, Math.PI / 3.6, 0.62, 1.15);
+        // Dim, narrow eerie visibility cone (no bright floodlight)
+        const flashlight = new THREE.SpotLight(0xffe9c7, 6.2, 18.0, Math.PI / 4.4, 0.72, 1.45);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
@@ -1190,10 +1188,10 @@ export default function Scp087Game({
 
             // Flicker hanging stairwell bulb & sway center horror lamp for cinematic dread
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
-            const isDim = flicker > 0.9;
-            chamber.stairBulb.intensity = isDim ? 0.8 : 3.8 + Math.sin(now * 0.004) * 0.35;
+            const isDim = flicker > 0.86;
+            chamber.stairBulb.intensity = isDim ? 0.2 : 1.35 + Math.sin(now * 0.004) * 0.2;
             if (chamber.stairBulbMat) {
-                chamber.stairBulbMat.color.setHex(isDim ? 0x334155 : 0xe0f2fe);
+                chamber.stairBulbMat.color.setHex(isDim ? 0x1e293b : 0x94a3b8);
             }
             if (chamber.landingBulbFixture) {
                 chamber.landingBulbFixture.rotation.z = Math.sin(now * 0.0014) * 0.055;
@@ -1292,9 +1290,9 @@ export default function Scp087Game({
                         openDoor(tunnelIdx);
                     }
                 }
-                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.058 + tunnelDepthRatio * 0.24, dt * 6);
-                const baseBeam = flashlightRef.current ? 12.0 : 0;
-                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.85);
+                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.088 + tunnelDepthRatio * 0.28, dt * 6);
+                const baseBeam = flashlightRef.current ? 6.2 : 0;
+                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.92);
                 chamber.entityMesh.visible = false;
 
                 // Proximity checks for HUD prompts (door & wall paper)
