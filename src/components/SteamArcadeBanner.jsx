@@ -4,6 +4,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ChevronLeft, ChevronRight, TrendingUp } from 'lucide-react';
 import { KART_COLOR_THEMES, styleKartGlbModel, mountDriverGlb } from '../utils/kartBuilder3D';
+import {
+    buildStairwellChamber,
+    createFloorStencilTexture,
+    createDoorPlaqueTexture,
+    createQuestionPaperTexture,
+} from '../utils/scp087Scene';
 
 /* ─────────────────────────────────────────────
    Real 3D Three.js Diorama Cover for Kart GP
@@ -297,32 +303,126 @@ function SpaceHeroArt({ variant = 0 }) {
 }
 
 /* ─────────────────────────────────────────────
-   Photorealistic Horror Key Art Cover for STAIRWELL 404
+   Live Animated 3D Three.js Horror Banner for STAIRWELL 404
+   (Real-time stairwell camera dolly, swaying caged bulbs, flickering doorway & ghost glimpse)
 ───────────────────────────────────────────── */
 function Stairwell404HeroArt({ variant = 0 }) {
+    const mountRef = useRef(null);
     const floorLabels = ['REC ● FLOOR 01 / 10', 'REC ● FLOOR 14 / 20', 'REC ● FLOOR 29 / 30', 'REC ● SPECTATOR CAM'];
-    const zooms = [
-        'scale-100 object-center',
-        'scale-105 object-[48%_42%]',
-        'scale-110 object-[52%_36%]',
-        'scale-105 object-[35%_48%]',
-    ];
+
+    useEffect(() => {
+        const el = mountRef.current;
+        if (!el) return;
+
+        const w = el.clientWidth || 720;
+        const h = el.clientHeight || 310;
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(w, h);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+        el.innerHTML = '';
+        el.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x040507);
+        scene.fog = new THREE.FogExp2(0x040507, 0.062);
+
+        const camera = new THREE.PerspectiveCamera(64, w / Math.max(1, h), 0.1, 45);
+        camera.rotation.order = 'YXZ';
+
+        scene.add(new THREE.HemisphereLight(0x64748b, 0x16171f, 0.55));
+        scene.add(new THREE.AmbientLight(0x282d3a, 0.45));
+
+        const spot = new THREE.SpotLight(0xffe9c7, 10.5, 24, Math.PI / 3.8, 0.65, 1.25);
+        const spotTarget = new THREE.Object3D();
+        scene.add(spot, spotTarget);
+        spot.target = spotTarget;
+
+        const chamber = buildStairwellChamber({ isMobile: false });
+        scene.add(chamber.group);
+
+        const floorNums = [1, 14, 29, 7];
+        const totalFloors = [10, 20, 30, 20];
+        const fNum = floorNums[variant % 4];
+        const fTot = totalFloors[variant % 4];
+
+        chamber.stencilMat.map = createFloorStencilTexture(fNum, fTot);
+        chamber.stencilMat.needsUpdate = true;
+
+        const demoChoices = [
+            { text: 'ก. ราชการส่วนกลาง' },
+            { text: 'ข. 3 ส่วนหลัก' },
+            { text: 'ค. 5 ส่วนงาน' },
+            { text: 'ง. ส่วนท้องถิ่น' },
+        ];
+        chamber.paperMat.map = createQuestionPaperTexture(
+            fNum,
+            fTot,
+            { subject: 'คลังข้อสอบ D1', question_text: 'จงเลือกทางแยกที่ถูกต้องเพื่อขึ้นสู่ชั้นถัดไป อย่าเดินเข้าช่องที่ผิด...' },
+            demoChoices
+        );
+        chamber.paperMat.needsUpdate = true;
+
+        chamber.doors.forEach((d, idx) => {
+            d.plaqueMat.map = createDoorPlaqueTexture(idx + 1, demoChoices[idx].text);
+            d.plaqueMat.needsUpdate = true;
+        });
+
+        let raf = 0;
+        const start = performance.now();
+
+        const animate = (now) => {
+            raf = requestAnimationFrame(animate);
+            const t = (now - start) * 0.001;
+
+            // Slow eerie camera creep up the stairs & panning across the 4 dark corridors
+            const cycle = (Math.sin(t * 0.35) + 1) * 0.5; // 0..1 smooth loop
+            const camZ = variant === 3 ? -0.8 - cycle * 2.2 : 6.8 - cycle * 6.4;
+            const camY = (camZ > 2.6 ? ((10.2 - camZ) / 7.6) * 3.2 : 3.2) + 1.65 + Math.sin(t * 2.4) * 0.04;
+            const camX = Math.sin(t * 0.45 + variant) * (camZ < 2.2 ? 1.45 : 0.25);
+
+            camera.position.set(camX, camY, camZ);
+            camera.rotation.y = Math.sin(t * 0.55 + variant) * 0.28;
+            camera.rotation.x = camZ > 2.6 ? 0.12 : 0.02;
+
+            spot.position.copy(camera.position);
+            const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            spotTarget.position.copy(camera.position).addScaledVector(dir, 8);
+            spotTarget.updateMatrixWorld();
+
+            // Flicker stairwell bulb & sway center horror lamp
+            const flk = Math.sin(now * 0.019) * Math.sin(now * 0.051);
+            chamber.stairBulb.intensity = flk > 0.85 ? 0.3 : 2.6 + Math.sin(now * 0.005) * 0.3;
+            if (chamber.landingBulbFixture) {
+                chamber.landingBulbFixture.rotation.z = Math.sin(t * 1.4) * 0.07;
+            }
+            if (chamber.dustParticles) {
+                chamber.dustParticles.rotation.y += 0.0005;
+            }
+
+            // Brief ghostly face flash deep inside tunnel #2 every ~5 seconds!
+            const ghostBeat = t % 5.2;
+            const showGhost = ghostBeat > 4.45 && ghostBeat < 4.82 && Math.sin(now * 0.07) > -0.2;
+            chamber.entityMesh.visible = showGhost;
+            if (showGhost) {
+                chamber.entityMesh.position.set(-1.5, 4.95, -7.2 + (ghostBeat - 4.45) * 3.2);
+                chamber.entityMesh.lookAt(camera.position);
+            }
+
+            renderer.render(scene, camera);
+        };
+        raf = requestAnimationFrame(animate);
+
+        return () => {
+            cancelAnimationFrame(raf);
+            renderer.dispose();
+        };
+    }, [variant]);
+
     return (
         <div className="relative w-full h-full overflow-hidden bg-[#050507]">
-            <img
-                src="/arcade/stairwell-404/banner-hero.jpg"
-                alt="STAIRWELL 404: บันไดมรณะขึ้นชั้น"
-                className={`w-full h-full object-cover transition-all duration-700 ${zooms[variant % 4]}`}
-            />
-
-            {/* Cinematic crimson-dark horror vignette */}
-            <div
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                    background:
-                        'radial-gradient(ellipse at 50% 42%, transparent 32%, rgba(8, 2, 3, 0.72) 100%)',
-                }}
-            />
+            <div ref={mountRef} className="w-full h-full" />
 
             {/* Subtle VHS bodycam scanlines */}
             <div
@@ -334,7 +434,7 @@ function Stairwell404HeroArt({ variant = 0 }) {
             />
 
             {/* Top-left REC horror bodycam stamp */}
-            <div className="absolute top-3.5 left-4 flex items-center gap-2 px-2.5 py-1 rounded-md bg-black/65 border border-red-600/50 backdrop-blur-sm">
+            <div className="absolute top-3.5 left-4 flex items-center gap-2 px-2.5 py-1 rounded-md bg-black/65 border border-red-600/50 backdrop-blur-sm pointer-events-none">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
                 <span className="font-mono text-[11px] sm:text-xs font-black tracking-[0.18em] text-red-300">
                     {floorLabels[variant % 4]}
