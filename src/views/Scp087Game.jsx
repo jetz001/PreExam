@@ -244,8 +244,8 @@ export default function Scp087Game({
     const [pointerLocked, setPointerLocked] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
     const [touchControlsEnabled, setTouchControlsEnabled] = useState(false);
-    const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
     const [mobileSprint, setMobileSprint] = useState(false);
+    const joyKnobRef = useRef(null);
 
     // Current player state mirrored for HUD
     const [currentFloor, setCurrentFloor] = useState(1);
@@ -995,18 +995,22 @@ export default function Scp087Game({
         const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 55);
         camera.rotation.order = 'YXZ';
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
+        const renderer = new THREE.WebGLRenderer({
+            antialias: !isTouchDevice,
+            powerPreference: isTouchDevice ? 'low-power' : 'high-performance',
+        });
         renderer.setSize(width, height);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.15;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
         // Scary cinematic contrast lighting (moody shadows + bright hanging bulbs & flashlight)
-        const hemi = new THREE.HemisphereLight(0x64748b, 0x14151c, 0.65);
+        const hemi = new THREE.HemisphereLight(0x64748b, 0x14151c, isTouchDevice ? 0.95 : 0.65);
         scene.add(hemi);
-        const ambient = new THREE.AmbientLight(0x282d38, 0.55);
+        const ambient = new THREE.AmbientLight(0x282d38, isTouchDevice ? 0.75 : 0.55);
         scene.add(ambient);
 
         // Clean camera-mounted subtle light beam (NO 3D handheld flashlight cylinder!)
@@ -1017,8 +1021,8 @@ export default function Scp087Game({
         flashlight.target = flashTarget;
         scene.add(camera);
 
-        // Build stairwell chamber
-        const chamber = buildStairwellChamber();
+        // Build stairwell chamber (mobile-optimized lighting & materials when on touch device)
+        const chamber = buildStairwellChamber({ isMobile: isTouchDevice });
         scene.add(chamber.group);
 
         // Remote/bot survivor 3D avatar pool
@@ -1375,7 +1379,7 @@ export default function Scp087Game({
                 }
                 let av = avatarMap.get(other.id);
                 if (!av) {
-                    av = createSurvivorAvatar(other.name, other.color, thisAvatarIndex);
+                    av = createSurvivorAvatar(other.name, other.color, thisAvatarIndex, isTouchDevice);
                     scene.add(av.group);
                     avatarMap.set(other.id, av);
                 }
@@ -1412,13 +1416,13 @@ export default function Scp087Game({
         };
     }, []);
 
-    // Touch controls for mobile (with smooth visual thumbstick knob)
+    // Touch controls for mobile (direct DOM transform — ZERO React re-renders while dragging!)
     const handleJoyStart = (e) => {
         const t = e.changedTouches[0];
         if (!t) return;
         audioRef.current?.init();
         joyRef.current = { active: true, dx: 0, dy: 0, startX: t.clientX, startY: t.clientY, touchId: t.identifier };
-        setJoyKnob({ x: 0, y: 0 });
+        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
     };
     const handleJoyMove = (e) => {
         if (!joyRef.current.active) return;
@@ -1433,13 +1437,15 @@ export default function Scp087Game({
                 const clampedY = rawDy * scale;
                 joyRef.current.dx = clampedX / maxR;
                 joyRef.current.dy = clampedY / maxR;
-                setJoyKnob({ x: clampedX, y: clampedY });
+                if (joyKnobRef.current) {
+                    joyKnobRef.current.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0)`;
+                }
             }
         }
     };
     const handleJoyEnd = () => {
         joyRef.current = { active: false, dx: 0, dy: 0, startX: 0, startY: 0, touchId: null };
-        setJoyKnob({ x: 0, y: 0 });
+        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
     };
 
     const handleLookStart = (e) => {
@@ -1820,10 +1826,8 @@ export default function Scp087Game({
                                 onTouchCancel={handleJoyEnd}
                             >
                                 <div
-                                    className="w-12 h-12 rounded-full bg-white/45 border-2 border-white/80 shadow-lg pointer-events-none"
-                                    style={{
-                                        transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
-                                    }}
+                                    ref={joyKnobRef}
+                                    className="w-12 h-12 rounded-full bg-white/45 border-2 border-white/80 shadow-lg pointer-events-none will-change-transform"
                                 />
                             </div>
                             {/* Right Mobile Action Cluster */}
