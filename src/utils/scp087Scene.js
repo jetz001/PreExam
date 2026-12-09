@@ -2,31 +2,31 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
-const SOLDIER_GLB_URL = '/arcade/stairwell-404/soldier.glb';
-let soldierPromise = null;
+/**
+ * STAIRWELL 404 — Deep Psychological Horror Scene Builder
+ * - Gritty stained concrete ascending stairwell with scratched horror wall warnings
+ * - 4 OPEN DARK CORRIDOR TUNNELS you physically walk into (getting darker the deeper you go!)
+ * - Terrifying uncanny horror entity emerging from the pitch-black abyss on wrong corridor
+ * - Rigged human survivor (.glb skeletal Idle/Walk/Run) re-textured in dark urban horror civilian attire (no military camo)
+ */
 
-function loadSoldierTemplate() {
-    if (!soldierPromise) {
+const SURVIVOR_GLB_URL = '/arcade/stairwell-404/soldier.glb';
+let survivorPromise = null;
+
+function loadSurvivorTemplate() {
+    if (!survivorPromise) {
         const loader = new GLTFLoader();
-        soldierPromise = new Promise((resolve) => {
+        survivorPromise = new Promise((resolve) => {
             loader.load(
-                SOLDIER_GLB_URL,
+                SURVIVOR_GLB_URL,
                 (gltf) => resolve(gltf),
                 undefined,
                 () => resolve(null)
             );
         });
     }
-    return soldierPromise;
+    return survivorPromise;
 }
-
-/**
- * STAIRWELL 404 — Cinematic Realistic Horror 3D Scene Builder
- * - Ascending concrete stairwell with hanging caged flickering horror bulbs
- * - Wall-mounted high-DPI Thai question paper lit by an overhead hanging bulb
- * - 4 unmistakable steel junction doors with glowing plaques & emergency cage bulbs
- * - Realistic articulated dark-cinematic human survivor rigs (idle breathing + realistic walk cycle)
- */
 
 export const FLOOR_LAYOUT = {
     STAIR_START_Z: 10.2,
@@ -35,13 +35,16 @@ export const FLOOR_LAYOUT = {
     LANDING_Y: 3.2,
     LANDING_MIN_X: -6.4,
     LANDING_MAX_X: 6.4,
-    LANDING_MIN_Z: -5.2,
+    LANDING_MIN_Z: -5.3,
     LANDING_MAX_Z: 2.6,
     STAIR_HALF_WIDTH: 1.9,
     PLAYER_EYE_HEIGHT: 1.68,
-    DOOR_Z: -5.55,
+    DOOR_Z: -5.45,
+    TUNNEL_END_Z: -11.4,
+    TUNNEL_TRIGGER_Z: -8.35,
+    TUNNEL_HALF_W: 0.88,
     DOOR_XS: [-4.5, -1.5, 1.5, 4.5],
-    PAPER_POS: new THREE.Vector3(-3.35, 4.95, 1.25),
+    PAPER_POS: new THREE.Vector3(-4.15, 4.95, 2.3),
 };
 
 export function getFloorElevationAt(x, z) {
@@ -51,50 +54,113 @@ export function getFloorElevationAt(x, z) {
     return Math.max(0, Math.min(FLOOR_LAYOUT.LANDING_Y, t * FLOOR_LAYOUT.LANDING_Y));
 }
 
+/**
+ * Returns which tunnel index (0..3) the player is currently aligned with, or -1.
+ */
+export function getTunnelIndexAt(x, z) {
+    if (z > FLOOR_LAYOUT.DOOR_Z + 0.35) return -1;
+    for (let i = 0; i < FLOOR_LAYOUT.DOOR_XS.length; i++) {
+        if (Math.abs(x - FLOOR_LAYOUT.DOOR_XS[i]) <= FLOOR_LAYOUT.TUNNEL_HALF_W + 0.12) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 export function clampPlayerPosition(x, z) {
+    // 1. On ascending staircase
     if (z > FLOOR_LAYOUT.STAIR_END_Z) {
         const clampedX = Math.max(-FLOOR_LAYOUT.STAIR_HALF_WIDTH + 0.35, Math.min(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.35, x));
         const clampedZ = Math.min(FLOOR_LAYOUT.STAIR_START_Z - 0.25, z);
         return { x: clampedX, z: clampedZ };
     }
+
+    // 2. Inside one of the 4 dark walk-in corridors (z < DOOR_Z + 0.1)
+    if (z < FLOOR_LAYOUT.LANDING_MIN_Z) {
+        let nearestIdx = -1;
+        let nearestDist = 99;
+        FLOOR_LAYOUT.DOOR_XS.forEach((dx, idx) => {
+            const d = Math.abs(x - dx);
+            if (d < nearestDist) {
+                nearestDist = d;
+                nearestIdx = idx;
+            }
+        });
+
+        if (nearestIdx >= 0 && nearestDist <= FLOOR_LAYOUT.TUNNEL_HALF_W - 0.05) {
+            const cx = FLOOR_LAYOUT.DOOR_XS[nearestIdx];
+            const clampedX = Math.max(cx - FLOOR_LAYOUT.TUNNEL_HALF_W + 0.28, Math.min(cx + FLOOR_LAYOUT.TUNNEL_HALF_W - 0.28, x));
+            const clampedZ = Math.max(FLOOR_LAYOUT.TUNNEL_END_Z + 0.6, z);
+            return { x: clampedX, z: clampedZ };
+        }
+        // Blocked by wall between tunnel openings
+        const clampedX = Math.max(FLOOR_LAYOUT.LANDING_MIN_X + 0.45, Math.min(FLOOR_LAYOUT.LANDING_MAX_X - 0.45, x));
+        return { x: clampedX, z: FLOOR_LAYOUT.LANDING_MIN_Z };
+    }
+
+    // 3. On landing chamber
     const clampedX = Math.max(FLOOR_LAYOUT.LANDING_MIN_X + 0.45, Math.min(FLOOR_LAYOUT.LANDING_MAX_X - 0.45, x));
-    const clampedZ = Math.max(FLOOR_LAYOUT.LANDING_MIN_Z + 0.55, z);
-    return { x: clampedX, z: clampedZ };
+    return { x: clampedX, z };
 }
 
-function createConcreteTexture() {
+function createHorrorConcreteTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#3c4048';
+    // Cold decayed asylum concrete
+    ctx.fillStyle = '#2d3036';
     ctx.fillRect(0, 0, 512, 512);
 
-    for (let i = 0; i < 6500; i++) {
+    // Coarse distressed concrete grain
+    for (let i = 0; i < 9000; i++) {
         const x = Math.random() * 512;
         const y = Math.random() * 512;
-        const v = 42 + Math.floor(Math.random() * 40);
-        ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+        const v = 24 + Math.floor(Math.random() * 38);
+        ctx.fillStyle = `rgb(${v},${v + 1},${v + 2})`;
         ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
 
-    // Damp grime streaks
-    for (let i = 0; i < 24; i++) {
+    // Mold & damp black leaks from ceiling
+    for (let i = 0; i < 32; i++) {
         const x = Math.random() * 512;
-        const w = 6 + Math.random() * 22;
+        const w = 8 + Math.random() * 28;
         const grad = ctx.createLinearGradient(0, 0, 0, 512);
-        grad.addColorStop(0, 'rgba(10, 12, 16, 0.52)');
-        grad.addColorStop(0.5, 'rgba(16, 16, 20, 0.16)');
-        grad.addColorStop(1, 'rgba(8, 10, 14, 0.52)');
+        grad.addColorStop(0, 'rgba(5, 6, 8, 0.72)');
+        grad.addColorStop(0.45, 'rgba(18, 16, 14, 0.25)');
+        grad.addColorStop(1, 'rgba(4, 5, 7, 0.65)');
         ctx.fillStyle = grad;
         ctx.fillRect(x, 0, w, 512);
     }
 
-    ctx.strokeStyle = 'rgba(10, 12, 16, 0.42)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, 512, 256);
-    ctx.strokeRect(0, 256, 512, 256);
+    // Subtle dried rust/blood stains
+    for (let i = 0; i < 8; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = 18 + Math.random() * 44;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, 'rgba(78, 14, 14, 0.28)');
+        g.addColorStop(1, 'rgba(78, 14, 14, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // Cracks
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.lineWidth = 1.6;
+    for (let c = 0; c < 10; c++) {
+        ctx.beginPath();
+        let cx = Math.random() * 512;
+        let cy = Math.random() * 512;
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 8; s++) {
+            cx += (Math.random() - 0.5) * 44;
+            cy += Math.random() * 34;
+            ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+    }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
@@ -104,41 +170,42 @@ function createConcreteTexture() {
     return tex;
 }
 
-function createDoorLeafTexture(doorNumber) {
+/**
+ * Custom dark horror civilian outfit texture replacing military camo on Soldier.glb!
+ */
+function createCivilianSurvivorTexture(accentHex = '#38bdf8') {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
+    canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#333130';
-    ctx.fillRect(0, 0, 256, 512);
+    // Dark charcoal urban hoodie / raincoat fabric base (replaces military camo completely)
+    ctx.fillStyle = '#1b1d22';
+    ctx.fillRect(0, 0, 512, 512);
 
-    for (let i = 0; i < 140; i++) {
-        const x = Math.random() * 256;
+    // Subtle woven fabric texture & grime
+    for (let i = 0; i < 6000; i++) {
+        const x = Math.random() * 512;
         const y = Math.random() * 512;
-        const r = 6 + Math.random() * 22;
-        ctx.fillStyle = `rgba(${98 + Math.floor(Math.random() * 35)}, ${40 + Math.floor(Math.random() * 18)}, 22, ${0.12 + Math.random() * 0.16})`;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
+        const v = 18 + Math.floor(Math.random() * 24);
+        ctx.fillStyle = `rgb(${v},${v + 1},${v + 4})`;
+        ctx.fillRect(x, y, 2, 2);
     }
 
-    ctx.strokeStyle = '#141417';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(18, 22, 220, 210);
-    ctx.strokeRect(18, 266, 220, 224);
+    // Subtle dark seam lines & muted survivor accent stripe
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 3;
+    for (let y = 0; y < 512; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y);
+        ctx.stroke();
+    }
 
-    ctx.fillStyle = '#991b1b';
-    ctx.fillRect(18, 444, 220, 16);
-
-    ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 124px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(doorNumber), 128, 175);
-
-    ctx.fillStyle = '#fca5a5';
-    ctx.font = 'bold 28px "Sarabun", sans-serif';
-    ctx.fillText(`ประตู ${doorNumber}`, 128, 222);
+    ctx.fillStyle = accentHex;
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(0, 210, 512, 26);
+    ctx.globalAlpha = 1.0;
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -171,31 +238,38 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     canvas.height = 1024;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#e5dcc4';
+    ctx.fillStyle = '#ddd2b7';
     ctx.fillRect(0, 0, 1024, 1024);
 
-    const vig = ctx.createRadialGradient(512, 512, 260, 512, 512, 690);
-    vig.addColorStop(0, 'rgba(229, 220, 196, 0)');
-    vig.addColorStop(1, 'rgba(58, 44, 28, 0.56)');
+    const vig = ctx.createRadialGradient(512, 512, 240, 512, 512, 680);
+    vig.addColorStop(0, 'rgba(221, 210, 183, 0)');
+    vig.addColorStop(1, 'rgba(42, 30, 18, 0.65)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, 1024, 1024);
 
-    // Masking tape strips
+    // Blood fingerprint smudge
+    const b = ctx.createRadialGradient(890, 880, 10, 890, 880, 125);
+    b.addColorStop(0, 'rgba(115, 10, 10, 0.45)');
+    b.addColorStop(1, 'rgba(115, 10, 10, 0)');
+    ctx.fillStyle = b;
+    ctx.fillRect(750, 740, 274, 274);
+
+    // Masking tape
     ctx.save();
-    ctx.fillStyle = 'rgba(195, 180, 138, 0.9)';
+    ctx.fillStyle = 'rgba(185, 170, 128, 0.9)';
     ctx.translate(105, 42);
     ctx.rotate(-0.22);
     ctx.fillRect(-90, -24, 180, 48);
     ctx.restore();
 
     ctx.save();
-    ctx.fillStyle = 'rgba(195, 180, 138, 0.9)';
+    ctx.fillStyle = 'rgba(185, 170, 128, 0.9)';
     ctx.translate(919, 42);
     ctx.rotate(0.22);
     ctx.fillRect(-90, -24, 180, 48);
     ctx.restore();
 
-    ctx.fillStyle = '#991b1b';
+    ctx.fillStyle = '#7f1d1d';
     ctx.font = 'bold 38px "Sarabun", "Prompt", sans-serif';
     ctx.fillText(`STAIRWELL 404 // ทางแยกที่ ${floorNum} จาก ${totalFloors}`, 68, 118);
 
@@ -230,19 +304,19 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
 
     ctx.font = 'bold 30px "Sarabun", "Prompt", sans-serif';
     doorChoices.forEach((choice, idx) => {
-        ctx.fillStyle = '#991b1b';
-        ctx.fillText(`ประตู ${idx + 1}:`, 68, y);
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillText(`ทางแยก ${idx + 1}:`, 68, y);
         ctx.fillStyle = '#18181b';
-        const cLines = wrapThaiText(ctx, choice.text, 730).slice(0, 2);
+        const cLines = wrapThaiText(ctx, choice.text, 700).slice(0, 2);
         cLines.forEach((cl, li) => {
-            ctx.fillText(cl, 210, y + li * 36);
+            ctx.fillText(cl, 232, y + li * 36);
         });
         y += cLines.length > 1 ? 86 : 64;
     });
 
-    ctx.fillStyle = '#991b1b';
+    ctx.fillStyle = '#7f1d1d';
     ctx.font = 'bold 26px "Sarabun", "Prompt", sans-serif';
-    ctx.fillText('⚠ เลือกผิด = ตายทันที  |  กด [E] หรือแตะ "อ่านคำถาม"', 68, 972);
+    ctx.fillText('⚠ เดินเข้าช่องทางที่ถูก  |  เดินเข้าผิด = ตายในความมืด', 68, 972);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -256,20 +330,20 @@ export function createDoorPlaqueTexture(doorNumber, choiceText) {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#14090b';
+    ctx.fillStyle = '#120709';
     ctx.fillRect(0, 0, 512, 256);
 
-    ctx.strokeStyle = '#dc2626';
+    ctx.strokeStyle = '#991b1b';
     ctx.lineWidth = 10;
     ctx.strokeRect(8, 8, 496, 240);
 
-    ctx.fillStyle = '#991b1b';
+    ctx.fillStyle = '#7f1d1d';
     ctx.fillRect(12, 12, 488, 66);
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fef2f2';
     ctx.font = 'bold 42px "Sarabun", "Prompt", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`ประตู ${doorNumber}`, 256, 59);
+    ctx.fillText(`ทางแยก ${doorNumber}`, 256, 59);
 
     ctx.fillStyle = '#fef3c7';
     ctx.font = 'bold 30px "Sarabun", "Prompt", sans-serif';
@@ -290,63 +364,14 @@ export function createFloorStencilTexture(floorNum, totalFloors) {
     const ctx = canvas.getContext('2d');
 
     ctx.clearRect(0, 0, 512, 256);
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+    ctx.fillStyle = 'rgba(185, 28, 28, 0.92)';
     ctx.font = 'bold 76px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`FLOOR ${String(floorNum).padStart(2, '0')}`, 256, 118);
+    ctx.fillText(`FLOOR ${String(floorNum).padStart(2, '0')}`, 256, 114);
 
-    ctx.fillStyle = 'rgba(228, 228, 231, 0.8)';
-    ctx.font = 'bold 34px monospace';
-    ctx.fillText(`TARGET: ${totalFloors}  ▲ ASCEND`, 256, 178);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-}
-
-export function createScpEntityTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-
-    ctx.clearRect(0, 0, 512, 512);
-
-    const grad = ctx.createRadialGradient(256, 250, 30, 256, 260, 210);
-    grad.addColorStop(0, '#f4f4f5');
-    grad.addColorStop(0.55, '#a1a1aa');
-    grad.addColorStop(0.85, '#27272a');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.ellipse(256, 256, 175, 225, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#050505';
-    ctx.beginPath();
-    ctx.ellipse(185, 210, 40, 56, -0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(327, 210, 40, 56, 0.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(185, 210, 6, 0, Math.PI * 2);
-    ctx.arc(327, 210, 6, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#050505';
-    ctx.beginPath();
-    ctx.ellipse(256, 365, 68, 82, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#e4e4e7';
-    for (let i = -3; i <= 3; i++) {
-        ctx.fillRect(252 + i * 16, 292, 8, 22);
-        ctx.fillRect(252 + i * 16, 418, 8, 20);
-    }
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.72)';
+    ctx.font = 'bold 32px "Sarabun", sans-serif';
+    ctx.fillText(`อย่าหันหลังกลับ • เหลืออีก ${totalFloors - floorNum + 1} ชั้น`, 256, 174);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -354,28 +379,155 @@ export function createScpEntityTexture() {
 }
 
 /**
- * Builds a cinematic industrial hanging caged horror light bulb fixture!
+ * Genuinely terrifying uncanny horror entity texture (gaunt pale face, bloodshot hollow eyes,
+ * unhinged jaw, dark abyssal tendrils — inspired by analog horror & Japanese ghost horror).
  */
+export function createScpEntityTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 640;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 512, 640);
+
+    // Pitch-black shadow aura & dripping hair/tendrils
+    const aura = ctx.createRadialGradient(256, 280, 60, 256, 310, 270);
+    aura.addColorStop(0, 'rgba(0,0,0,0.96)');
+    aura.addColorStop(0.7, 'rgba(8,0,0,0.85)');
+    aura.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, 0, 512, 640);
+
+    // Long tangled black hair / tendrils framing gaunt head
+    ctx.strokeStyle = '#050506';
+    for (let i = 0; i < 42; i++) {
+        ctx.lineWidth = 4 + Math.random() * 9;
+        ctx.beginPath();
+        const sx = 95 + Math.random() * 322;
+        const sy = 50 + Math.random() * 140;
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(sx + (Math.random() - 0.5) * 90, sy + 210, sx + (Math.random() - 0.5) * 65, 580 + Math.random() * 50);
+        ctx.stroke();
+    }
+
+    // Corpse-pale hollow skull-like face
+    const faceGrad = ctx.createRadialGradient(256, 255, 22, 256, 290, 175);
+    faceGrad.addColorStop(0, '#dcd8cf');
+    faceGrad.addColorStop(0.55, '#9d9890');
+    faceGrad.addColorStop(0.86, '#383432');
+    faceGrad.addColorStop(1, 'rgba(10,8,8,0)');
+    ctx.fillStyle = faceGrad;
+    ctx.beginPath();
+    ctx.moveTo(120, 210);
+    ctx.bezierCurveTo(118, 70, 394, 70, 392, 210);
+    ctx.bezierCurveTo(388, 355, 340, 495, 256, 520);
+    ctx.bezierCurveTo(172, 495, 124, 355, 120, 210);
+    ctx.fill();
+
+    // Sunken bruised cheekbones & eye hollows
+    const drawSocket = (cx, cy, tilt) => {
+        const sg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 62);
+        sg.addColorStop(0, '#020202');
+        sg.addColorStop(0.65, 'rgba(20, 6, 8, 0.92)');
+        sg.addColorStop(1, 'rgba(20, 6, 8, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 52, 64, tilt, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Uncanny tiny staring bloodshot pupil
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2, 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dark tear / blood streak down cheek
+        const tear = ctx.createLinearGradient(cx, cy + 30, cx, cy + 150);
+        tear.addColorStop(0, 'rgba(18, 2, 4, 0.85)');
+        tear.addColorStop(1, 'rgba(18, 2, 4, 0)');
+        ctx.fillStyle = tear;
+        ctx.fillRect(cx - 8, cy + 30, 16, 115);
+    };
+    drawSocket(186, 232, -0.14);
+    drawSocket(326, 232, 0.14);
+
+    // Skeletal nasal cavities
+    ctx.fillStyle = '#090707';
+    ctx.beginPath();
+    ctx.ellipse(244, 305, 8, 17, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(268, 305, 8, 17, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Unhinged screaming jaw stretching unnaturally wide
+    const mouthGrad = ctx.createRadialGradient(256, 412, 15, 256, 412, 95);
+    mouthGrad.addColorStop(0, '#000000');
+    mouthGrad.addColorStop(0.75, '#1c0305');
+    mouthGrad.addColorStop(1, '#450a0a');
+    ctx.fillStyle = mouthGrad;
+    ctx.beginPath();
+    ctx.ellipse(256, 418, 66, 98, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sharp irregular pale teeth
+    ctx.fillStyle = '#d6d3c9';
+    for (let i = -4; i <= 4; i++) {
+        const tx = 256 + i * 13;
+        const hTop = 18 + (Math.abs(i) % 2) * 8;
+        ctx.beginPath();
+        ctx.moveTo(tx - 5, 326);
+        ctx.lineTo(tx, 326 + hTop);
+        ctx.lineTo(tx + 5, 326);
+        ctx.fill();
+
+        const hBot = 16 + ((Math.abs(i) + 1) % 2) * 8;
+        ctx.beginPath();
+        ctx.moveTo(tx - 5, 504);
+        ctx.lineTo(tx, 504 - hBot);
+        ctx.lineTo(tx + 5, 504);
+        ctx.fill();
+    }
+
+    // Cracked skin veins across forehead
+    ctx.strokeStyle = 'rgba(30, 6, 8, 0.55)';
+    ctx.lineWidth = 2;
+    for (let v = 0; v < 7; v++) {
+        ctx.beginPath();
+        let vx = 160 + v * 32;
+        let vy = 115 + Math.random() * 25;
+        ctx.moveTo(vx, vy);
+        for (let k = 0; k < 4; k++) {
+            vx += (Math.random() - 0.5) * 24;
+            vy += 18 + Math.random() * 14;
+            ctx.lineTo(vx, vy);
+        }
+        ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
 function createHangingBulbFixture(cordLen, bulbColorHex, lightColorHex, intensity, distance) {
     const fixture = new THREE.Group();
-
     const ironMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.7, metalness: 0.8 });
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, cordLen, 6), ironMat);
     cord.position.y = -cordLen / 2;
     fixture.add(cord);
 
-    // Metal cone shade
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.14, 12, 1, true), ironMat);
     shade.position.y = -cordLen;
     fixture.add(shade);
 
-    // Glowing glass bulb
     const bulbMat = new THREE.MeshBasicMaterial({ color: bulbColorHex });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), bulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 10), bulbMat);
     bulb.position.y = -cordLen - 0.08;
     fixture.add(bulb);
 
-    // Wireframe horror cage around bulb
     const cage = new THREE.Mesh(
         new THREE.CylinderGeometry(0.11, 0.09, 0.22, 8, 1, true),
         new THREE.MeshBasicMaterial({ color: 0x27272a, wireframe: true })
@@ -383,7 +535,7 @@ function createHangingBulbFixture(cordLen, bulbColorHex, lightColorHex, intensit
     cage.position.y = -cordLen - 0.09;
     fixture.add(cage);
 
-    const light = new THREE.PointLight(lightColorHex, intensity, distance, 1.5);
+    const light = new THREE.PointLight(lightColorHex, intensity, distance, 1.6);
     light.position.y = -cordLen - 0.16;
     fixture.add(light);
 
@@ -392,23 +544,29 @@ function createHangingBulbFixture(cordLen, bulbColorHex, lightColorHex, intensit
 
 export function buildStairwellChamber() {
     const group = new THREE.Group();
-    const concreteTex = createConcreteTexture();
+    const concreteTex = createHorrorConcreteTexture();
 
     const wallMat = new THREE.MeshStandardMaterial({
         map: concreteTex,
-        roughness: 0.9,
-        metalness: 0.06,
-    });
-    const floorMat = new THREE.MeshStandardMaterial({
-        map: concreteTex,
-        color: 0x8a919e,
         roughness: 0.92,
         metalness: 0.05,
     });
+    const darkTunnelMat = new THREE.MeshStandardMaterial({
+        map: concreteTex,
+        color: 0x3f3f46,
+        roughness: 0.96,
+        metalness: 0.02,
+    });
+    const floorMat = new THREE.MeshStandardMaterial({
+        map: concreteTex,
+        color: 0x71717a,
+        roughness: 0.94,
+        metalness: 0.05,
+    });
     const railMat = new THREE.MeshStandardMaterial({
-        color: 0x35353c,
-        roughness: 0.55,
-        metalness: 0.75,
+        color: 0x27272a,
+        roughness: 0.6,
+        metalness: 0.78,
     });
 
     // ─── 1. ASCENDING STAIRCASE ───
@@ -417,7 +575,7 @@ export function buildStairwellChamber() {
     const stepDepth = totalDepth / steps;
     const stepRise = FLOOR_LAYOUT.LANDING_Y / steps;
     const stairWidth = FLOOR_LAYOUT.STAIR_HALF_WIDTH * 2;
-    const stepEdgeMat = new THREE.MeshBasicMaterial({ color: 0x92400e });
+    const stepEdgeMat = new THREE.MeshBasicMaterial({ color: 0x78350f });
 
     for (let i = 0; i < steps; i++) {
         const y = (i + 0.5) * stepRise;
@@ -426,8 +584,8 @@ export function buildStairwellChamber() {
         stepMesh.position.set(0, y, z);
         group.add(stepMesh);
 
-        const nosing = new THREE.Mesh(new THREE.BoxGeometry(stairWidth - 0.2, 0.025, 0.05), stepEdgeMat);
-        nosing.position.set(0, y + stepRise / 2 + 0.005, z + stepDepth / 2);
+        const nosing = new THREE.Mesh(new THREE.BoxGeometry(stairWidth - 0.2, 0.022, 0.045), stepEdgeMat);
+        nosing.position.set(0, y + stepRise / 2 + 0.004, z + stepDepth / 2);
         group.add(nosing);
     }
 
@@ -439,7 +597,7 @@ export function buildStairwellChamber() {
     behindWall.position.set(0, 2.4, FLOOR_LAYOUT.STAIR_START_Z + 2.8);
     group.add(behindWall);
 
-    // Stairwell enclosing walls (stop cleanly BEFORE landing front wing to prevent Z-fighting!)
+    // Non-overlapping stairwell walls (zero Z-fighting)
     const stairWallLen = totalDepth + 2.6;
     const stairLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.6, stairWallLen), wallMat);
     stairLeftWall.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + 0.22 + stairWallLen / 2);
@@ -449,7 +607,6 @@ export function buildStairwellChamber() {
     stairRightWall.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + 0.22 + stairWallLen / 2);
     group.add(stairRightWall);
 
-    // Sloped ceiling above stairs (inset slightly so it never overlaps walls)
     const stairCeiling = new THREE.Mesh(new THREE.BoxGeometry(stairWidth + 0.1, 0.4, stairWallLen + 0.6), wallMat);
     stairCeiling.position.set(0, 6.2, FLOOR_LAYOUT.STAIR_END_Z + 0.4 + stairWallLen / 2);
     stairCeiling.rotation.x = Math.atan2(FLOOR_LAYOUT.LANDING_Y, totalDepth);
@@ -458,7 +615,7 @@ export function buildStairwellChamber() {
     const railLen = Math.hypot(totalDepth, FLOOR_LAYOUT.LANDING_Y);
     const railAngle = Math.atan2(FLOOR_LAYOUT.LANDING_Y, totalDepth);
     [-1, 1].forEach((side) => {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, railLen, 8), railMat);
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, railLen, 8), railMat);
         rail.rotation.x = Math.PI / 2 - railAngle;
         rail.position.set(
             side * (FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.12),
@@ -470,25 +627,24 @@ export function buildStairwellChamber() {
 
     // ─── 2. JUNCTION LANDING CHAMBER ───
     const chamberW = 13.6;
-    const chamberD = 8.6;
+    const chamberD = 8.2;
     const chamberH = 4.6;
     const ly = FLOOR_LAYOUT.LANDING_Y;
 
-    // Inset floor & ceiling by 0.08 so they NEVER co-planar Z-fight with surrounding walls
     const landingFloor = new THREE.Mesh(new THREE.BoxGeometry(chamberW - 0.08, 0.3, chamberD - 0.08), floorMat);
-    landingFloor.position.set(0, ly - 0.15, -1.6);
+    landingFloor.position.set(0, ly - 0.15, -1.45);
     group.add(landingFloor);
 
     const landingCeiling = new THREE.Mesh(new THREE.BoxGeometry(chamberW - 0.08, 0.3, chamberD - 0.08), wallMat);
-    landingCeiling.position.set(0, ly + chamberH, -1.6);
+    landingCeiling.position.set(0, ly + chamberH, -1.45);
     group.add(landingCeiling);
 
     const leftLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH + 0.2, chamberD + 0.4), wallMat);
-    leftLandingWall.position.set(-chamberW / 2 - 0.16, ly + chamberH / 2, -1.6);
+    leftLandingWall.position.set(-chamberW / 2 - 0.16, ly + chamberH / 2, -1.45);
     group.add(leftLandingWall);
 
     const rightLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH + 0.2, chamberD + 0.4), wallMat);
-    rightLandingWall.position.set(chamberW / 2 + 0.16, ly + chamberH / 2, -1.6);
+    rightLandingWall.position.set(chamberW / 2 + 0.16, ly + chamberH / 2, -1.45);
     group.add(rightLandingWall);
 
     const wingW = (chamberW - stairWidth) / 2 - 0.04;
@@ -500,21 +656,39 @@ export function buildStairwellChamber() {
     frontRightWing.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + wingW / 2 + 0.02, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
     group.add(frontRightWing);
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(chamberW + 0.2, chamberH + 0.2, 0.4), wallMat);
-    backWall.position.set(0, ly + chamberH / 2, -5.92);
-    group.add(backWall);
+    // Segmented back wall with 4 OPEN ARCHWAY GAPS for the 4 walk-in dark tunnels!
+    // Openings are centered at x = [-4.5, -1.5, 1.5, 4.5] with width 1.8m (half-w 0.9m)
+    const wallPillars = [
+        { x1: -6.8, x2: -5.4 },
+        { x1: -3.6, x2: -2.4 },
+        { x1: -0.6, x2: 0.6 },
+        { x1: 2.4, x2: 3.6 },
+        { x1: 5.4, x2: 6.8 },
+    ];
+    wallPillars.forEach(({ x1, x2 }) => {
+        const w = x2 - x1;
+        const cx = (x1 + x2) / 2;
+        const col = new THREE.Mesh(new THREE.BoxGeometry(w, chamberH, 0.42), wallMat);
+        col.position.set(cx, ly + chamberH / 2, FLOOR_LAYOUT.DOOR_Z);
+        group.add(col);
+    });
+    // Header lintel above all 4 openings (y: ly + 2.9 -> ly + chamberH)
+    const lintelH = chamberH - 2.9;
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(chamberW, lintelH, 0.42), wallMat);
+    lintel.position.set(0, ly + 2.9 + lintelH / 2, FLOOR_LAYOUT.DOOR_Z);
+    group.add(lintel);
 
-    // ─── 3. QUESTION PAPER ON WOODEN BULLETIN BOARD (Cleanly mounted on left wall — zero floating!) ───
+    // ─── 3. QUESTION PAPER ON WALL BOARD + HANGING HORROR BULBS ───
     const paperMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        emissive: 0x3a2e1f,
-        emissiveIntensity: 0.45,
-        roughness: 0.85,
+        emissive: 0x2c2216,
+        emissiveIntensity: 0.42,
+        roughness: 0.88,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
     });
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x2c1e14, roughness: 0.9 });
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x241810, roughness: 0.92 });
     const boardMesh = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.15, 0.08), boardMat);
     boardMesh.position.set(-4.15, ly + 1.9, FLOOR_LAYOUT.STAIR_END_Z - 0.22);
     group.add(boardMesh);
@@ -524,22 +698,18 @@ export function buildStairwellChamber() {
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    // Hanging caged horror bulb over the question board (warm eerie tungsten)
-    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd28a, 5.2, 11.0);
+    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffcc80, 4.4, 9.5);
     paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
-    // Hanging caged flickering horror bulb over the stairwell
-    const stairBulbFixture = createHangingBulbFixture(1.0, 0xe0f2fe, 0xbae6fd, 3.8, 16.0);
+    const stairBulbFixture = createHangingBulbFixture(1.0, 0xcbd5e1, 0x94a3b8, 3.0, 14.0);
     stairBulbFixture.fixture.position.set(0, 6.0, 6.6);
     group.add(stairBulbFixture.fixture);
 
-    // Hanging eerie center landing bulb (sways slightly in animation!)
-    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0xdbeafe, 3.6, 18.0);
-    landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.8);
+    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0x94a3b8, 2.6, 15.0);
+    landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.6);
     group.add(landingBulbFixture.fixture);
 
-    // Floor stencil decal on stair right wall (polygonOffset prevents any wall Z-fighting)
     const stencilMat = new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0.95,
@@ -552,92 +722,86 @@ export function buildStairwellChamber() {
     stencilMesh.rotation.y = -Math.PI / 2;
     group.add(stencilMesh);
 
-    // ─── 4. FOUR JUNCTION DOORS WITH HANGING RED/AMBER HORROR BULBS ───
+    // ─── 4. FOUR OPEN WALK-IN DARK CORRIDOR TUNNELS (Gets darker the deeper you walk!) ───
     const doors = [];
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x222226, roughness: 0.78, metalness: 0.55 });
-    const trimGlowMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c });
+    const tunnelLen = Math.abs(FLOOR_LAYOUT.TUNNEL_END_Z - FLOOR_LAYOUT.DOOR_Z);
+    const tunnelW = FLOOR_LAYOUT.TUNNEL_HALF_W * 2;
+    const tunnelH = 2.9;
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85, metalness: 0.6 });
+    const trimGlowMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
 
     FLOOR_LAYOUT.DOOR_XS.forEach((dx, idx) => {
-        const doorContainer = new THREE.Group();
-        doorContainer.position.set(dx, ly, FLOOR_LAYOUT.DOOR_Z);
+        const tunnelGroup = new THREE.Group();
+        tunnelGroup.position.set(dx, ly, FLOOR_LAYOUT.DOOR_Z);
 
+        // Open concrete archway frame
+        const topFrame = new THREE.Mesh(new THREE.BoxGeometry(tunnelW + 0.18, 0.14, 0.46), frameMat);
+        topFrame.position.set(0, tunnelH - 0.05, 0);
+        tunnelGroup.add(topFrame);
+
+        const topGlow = new THREE.Mesh(new THREE.BoxGeometry(tunnelW + 0.2, 0.04, 0.48), trimGlowMat);
+        topGlow.position.set(0, tunnelH + 0.04, 0.02);
+        tunnelGroup.add(topGlow);
+
+        // Deep dark tunnel floor, ceiling, left & right walls extending into pitch blackness
+        const tFloor = new THREE.Mesh(new THREE.BoxGeometry(tunnelW, 0.26, tunnelLen), darkTunnelMat);
+        tFloor.position.set(0, -0.13, -tunnelLen / 2);
+        tunnelGroup.add(tFloor);
+
+        const tCeil = new THREE.Mesh(new THREE.BoxGeometry(tunnelW, 0.26, tunnelLen), darkTunnelMat);
+        tCeil.position.set(0, tunnelH + 0.13, -tunnelLen / 2);
+        tunnelGroup.add(tCeil);
+
+        const tLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, tunnelH, tunnelLen), darkTunnelMat);
+        tLeft.position.set(-tunnelW / 2 - 0.08, tunnelH / 2, -tunnelLen / 2);
+        tunnelGroup.add(tLeft);
+
+        const tRight = new THREE.Mesh(new THREE.BoxGeometry(0.16, tunnelH, tunnelLen), darkTunnelMat);
+        tRight.position.set(tunnelW / 2 + 0.08, tunnelH / 2, -tunnelLen / 2);
+        tunnelGroup.add(tRight);
+
+        // Pitch-black abyss wall at the far end of the corridor
         const voidPlane = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.5, 2.7),
-            new THREE.MeshBasicMaterial({ color: 0x030305 })
+            new THREE.PlaneGeometry(tunnelW + 0.2, tunnelH + 0.2),
+            new THREE.MeshBasicMaterial({ color: 0x000000 })
         );
-        voidPlane.position.set(0, 1.35, -0.18);
-        doorContainer.add(voidPlane);
+        voidPlane.position.set(0, tunnelH / 2, -tunnelLen + 0.05);
+        tunnelGroup.add(voidPlane);
 
-        const topFrame = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.18, 0.3), frameMat);
-        topFrame.position.set(0, 2.75, 0);
-        doorContainer.add(topFrame);
-
-        const topGlow = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.05, 0.32), trimGlowMat);
-        topGlow.position.set(0, 2.86, 0.02);
-        doorContainer.add(topGlow);
-
-        [-0.86, 0.86].forEach((fx) => {
-            const sideFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.76, 0.3), frameMat);
-            sideFrame.position.set(fx, 1.38, 0);
-            doorContainer.add(sideFrame);
+        // Glowing sign above corridor opening
+        const plaqueMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
         });
+        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.0), plaqueMat);
+        plaque.position.set(0, 3.65, 0.24);
+        tunnelGroup.add(plaque);
 
-        const pivot = new THREE.Group();
-        pivot.position.set(-0.74, 0, 0);
+        // Dim flickering red bulb at tunnel entrance (inside stays pitch dark!)
+        const doorBulb = createHangingBulbFixture(0.45, 0xef4444, 0xdc2626, 2.0, 5.2);
+        doorBulb.fixture.position.set(0, chamberH - 0.15, 0.72);
+        tunnelGroup.add(doorBulb.fixture);
 
-        const leafMat = new THREE.MeshStandardMaterial({
-            map: createDoorLeafTexture(idx + 1),
-            roughness: 0.7,
-            metalness: 0.35,
-        });
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.66, 0.12), leafMat);
-        leaf.position.set(0.74, 1.33, 0);
-        leaf.userData = { isDoor: true, doorIndex: idx };
-        pivot.add(leaf);
-
-        const handle = new THREE.Mesh(
-            new THREE.BoxGeometry(0.22, 0.07, 0.16),
-            new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.85, roughness: 0.25 })
-        );
-        handle.position.set(1.24, 1.25, 0.1);
-        pivot.add(handle);
-
-        doorContainer.add(pivot);
-
-        // Glowing door sign plaque
-        const plaqueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.02), plaqueMat);
-        plaque.position.set(0, 3.46, 0.18);
-        doorContainer.add(plaque);
-
-        // Hanging red-tinted horror bulb above each door!
-        const doorBulb = createHangingBulbFixture(0.62, 0xfca5a5, 0xef4444, 2.8, 7.2);
-        doorBulb.fixture.position.set(0, chamberH - 0.15, 0.85);
-        doorContainer.add(doorBulb.fixture);
-
-        group.add(doorContainer);
+        group.add(tunnelGroup);
         doors.push({
             index: idx,
             x: dx,
             z: FLOOR_LAYOUT.DOOR_Z,
-            pivot,
-            leaf,
-            leafMat,
             plaqueMat,
             doorLight: doorBulb.light,
             voidPlane,
-            openAngle: 0,
-            targetAngle: 0,
         });
     });
 
-    // ─── 5. FLOATING DUST MOTES ───
-    const dustCount = 180;
+    // ─── 5. FLOATING DUST / ASH MOTES ───
+    const dustCount = 200;
     const dustPos = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
         dustPos[i * 3] = (Math.random() - 0.5) * 12;
         dustPos[i * 3 + 1] = Math.random() * 7.5;
-        dustPos[i * 3 + 2] = -5.2 + Math.random() * 15.5;
+        dustPos[i * 3 + 2] = -10.5 + Math.random() * 21;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -645,20 +809,20 @@ export function buildStairwellChamber() {
         color: 0xd6d3d1,
         size: 0.045,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.4,
         depthWrite: false,
     });
     const dustParticles = new THREE.Points(dustGeo, dustMat);
     group.add(dustParticles);
 
-    // ─── 6. SCP-087-1 ENTITY ───
+    // ─── 6. TERRIFYING HORROR ENTITY (Emerges from pitch-black tunnel!) ───
     const entityTex = createScpEntityTexture();
     const entityMat = new THREE.MeshBasicMaterial({
         map: entityTex,
         transparent: true,
         depthTest: false,
     });
-    const entityMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.75), entityMat);
+    const entityMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.95), entityMat);
     entityMesh.visible = false;
     entityMesh.renderOrder = 999;
     group.add(entityMesh);
@@ -678,40 +842,12 @@ export function buildStairwellChamber() {
 }
 
 /**
- * First-person 3D handheld flashlight attached to camera.
- */
-export function createFirstPersonFlashlightRig() {
-    const rig = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.8, roughness: 0.35 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.25, roughness: 0.85 });
-    const lensMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
-
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.28, 12), gripMat);
-    barrel.rotation.x = Math.PI / 2;
-    rig.add(barrel);
-
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.034, 0.08, 12), bodyMat);
-    head.rotation.x = Math.PI / 2;
-    head.position.z = -0.16;
-    rig.add(head);
-
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 12), lensMat);
-    lens.position.z = -0.201;
-    lens.rotation.y = Math.PI;
-    rig.add(lens);
-
-    rig.position.set(0.28, -0.24, -0.45);
-    return { rig, lensMat };
-}
-
-/**
- * Photorealistic rigged human survivor (.glb with skeletal Idle / Walk / Run animations)
- * cloned via SkeletonUtils so all 1-4 players/bots animate independently.
+ * Photorealistic rigged human survivor (.glb skeletal Idle / Walk / Run)
+ * with custom dark urban horror civilian outfit texture (NO military camo!).
  */
 export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0) {
     const group = new THREE.Group();
 
-    // Subtle dark silhouette placeholder shown only for ~150ms while GLB loads
     const placeholder = new THREE.Mesh(
         new THREE.CylinderGeometry(0.18, 0.22, 1.65, 10),
         new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 })
@@ -719,27 +855,12 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     placeholder.position.y = 0.85;
     group.add(placeholder);
 
-    // Survivor's volumetric flashlight cone extending forward (-Z)
-    const beamGeo = new THREE.ConeGeometry(0.75, 4.5, 14, 1, true);
-    beamGeo.translate(0, -2.25, 0);
-    beamGeo.rotateX(Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xfef3c7,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-    });
-    const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(0.2, 1.32, -0.35);
-    group.add(beam);
-
-    // Subtle survivor rim light so realistic character reads crisply in dark stairwell
-    const rimLight = new THREE.PointLight(0xdbeafe, 1.1, 3.2, 1.8);
+    // Subtle survivor rim light so dark civilian coat reads cleanly
+    const rimLight = new THREE.PointLight(0xdbeafe, 0.9, 2.8, 1.8);
     rimLight.position.set(0, 1.55, 0.45);
     group.add(rimLight);
 
-    // Clean cinema-style nameplate
+    // Nameplate
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 56;
@@ -771,24 +892,23 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
         lastZ: null,
     };
 
-    const tintPalette = [0xffffff, 0xd4d4d8, 0xcbd5e1, 0xd6d3d1];
-    const tintColor = new THREE.Color(tintPalette[Math.abs(avatarIndex) % tintPalette.length]);
+    const civilianTex = createCivilianSurvivorTexture(colorHex);
 
-    loadSoldierTemplate().then((gltf) => {
+    loadSurvivorTemplate().then((gltf) => {
         if (!gltf || !gltf.scene) return;
         const model = SkeletonUtils.clone(gltf.scene);
         model.traverse((node) => {
             if (node.isMesh) {
                 node.frustumCulled = false;
-                if (node.material) {
-                    const mat = node.material.clone();
-                    if (mat.color) mat.color.multiply(tintColor);
-                    node.material = mat;
-                }
+                // Replace military camo texture with dark horror civilian outfit material!
+                node.material = new THREE.MeshStandardMaterial({
+                    map: civilianTex,
+                    roughness: 0.88,
+                    metalness: 0.08,
+                });
             }
         });
 
-        // Soldier.glb faces +Z by default, ~1.8m tall — rotate to face -Z (forward)
         model.scale.setScalar(0.98);
         model.rotation.y = 0;
         model.position.set(0, 0, 0);
@@ -819,20 +939,13 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
 
     const transitionTo = (nextState) => {
         if (anim.currentState === nextState || !anim.mixer) return;
-        const map = {
-            idle: anim.idleAction,
-            walk: anim.walkAction,
-            run: anim.runAction,
-        };
+        const map = { idle: anim.idleAction, walk: anim.walkAction, run: anim.runAction };
         const fromAction = map[anim.currentState];
         const toAction = map[nextState];
         anim.currentState = nextState;
         if (!toAction || fromAction === toAction) return;
-
         toAction.reset().setEffectiveWeight(1).play();
-        if (fromAction) {
-            fromAction.crossFadeTo(toAction, 0.2, false);
-        }
+        if (fromAction) fromAction.crossFadeTo(toAction, 0.2, false);
     };
 
     const update = (dt, x, z) => {
@@ -844,10 +957,8 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
         }
         anim.lastX = x;
         anim.lastZ = z;
-        if (anim.mixer) {
-            anim.mixer.update(dt);
-        }
+        if (anim.mixer) anim.mixer.update(dt);
     };
 
-    return { group, beam, update };
+    return { group, beam: { visible: false }, update };
 }

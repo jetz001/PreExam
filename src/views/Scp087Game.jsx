@@ -28,13 +28,13 @@ import { Scp087Audio } from '../utils/scp087Audio';
 import {
     FLOOR_LAYOUT,
     getFloorElevationAt,
+    getTunnelIndexAt,
     clampPlayerPosition,
     buildStairwellChamber,
     createQuestionPaperTexture,
     createDoorPlaqueTexture,
     createFloorStencilTexture,
     createSurvivorAvatar,
-    createFirstPersonFlashlightRig,
 } from '../utils/scp087Scene';
 
 export const SCP_MAPS = [
@@ -405,18 +405,15 @@ export default function Scp087Game({
         ctx.chamber.stencilMat.map = createFloorStencilTexture(floorData.floorNumber, plan.length);
         ctx.chamber.stencilMat.needsUpdate = true;
 
-        // Swap 4 door plaques and reset door angles
+        // Swap 4 corridor signs and reset tunnel lights
         ctx.chamber.doors.forEach((doorObj, idx) => {
             if (doorObj.plaqueMat.map) doorObj.plaqueMat.map.dispose();
             const choice = floorData.doors[idx];
             doorObj.plaqueMat.map = createDoorPlaqueTexture(idx + 1, choice?.text || '');
             doorObj.plaqueMat.needsUpdate = true;
-            doorObj.openAngle = 0;
-            doorObj.targetAngle = 0;
-            doorObj.pivot.rotation.y = 0;
-            doorObj.doorLight.color.setHex(0x991b1b);
-            doorObj.doorLight.intensity = 0.75;
-            doorObj.voidPlane.material.color.setHex(0x020202);
+            doorObj.doorLight.color.setHex(0xdc2626);
+            doorObj.doorLight.intensity = 2.0;
+            doorObj.voidPlane.material.color.setHex(0x000000);
         });
     }, []);
 
@@ -482,11 +479,10 @@ export default function Scp087Game({
         if (isCorrect) {
             audioRef.current?.playDoorOpen();
             if (doorObj) {
-                doorObj.targetAngle = -Math.PI * 0.62;
                 const isFinal = p.floor >= floorPlanRef.current.length;
                 doorObj.doorLight.color.setHex(isFinal ? 0xffffff : 0x22c55e);
-                doorObj.doorLight.intensity = isFinal ? 5.0 : 2.2;
-                doorObj.voidPlane.material.color.setHex(isFinal ? 0xffffff : 0x0a1a10);
+                doorObj.doorLight.intensity = isFinal ? 6.0 : 3.2;
+                doorObj.voidPlane.material.color.setHex(isFinal ? 0xffffff : 0x0a1c12);
             }
 
             if (p.floor >= floorPlanRef.current.length) {
@@ -561,9 +557,8 @@ export default function Scp087Game({
             });
 
             if (doorObj) {
-                doorObj.targetAngle = -Math.PI * 0.78;
                 doorObj.doorLight.color.setHex(0xef4444);
-                doorObj.doorLight.intensity = 4.5;
+                doorObj.doorLight.intensity = 5.5;
             }
 
             p.status = 'dead';
@@ -995,15 +990,12 @@ export default function Scp087Game({
         const ambient = new THREE.AmbientLight(0x282d38, 0.55);
         scene.add(ambient);
 
-        // Player-mounted bright flashlight (SpotLight + Target) + 3D handheld flashlight rig
-        const flashlight = new THREE.SpotLight(0xfff6dd, 18.0, 34.0, Math.PI / 3.4, 0.55, 0.85);
+        // Clean camera-mounted subtle light beam (NO 3D handheld flashlight cylinder!)
+        const flashlight = new THREE.SpotLight(0xfff1d6, 12.0, 26.0, Math.PI / 3.6, 0.62, 1.15);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
         flashlight.target = flashTarget;
-
-        const fpFlashlight = createFirstPersonFlashlightRig();
-        camera.add(fpFlashlight.rig);
         scene.add(camera);
 
         // Build stairwell chamber
@@ -1191,12 +1183,6 @@ export default function Scp087Game({
                 chamber.dustParticles.position.y = Math.sin(now * 0.0006) * 0.18;
             }
 
-            // Animate doors swinging open
-            chamber.doors.forEach((d) => {
-                d.openAngle = THREE.MathUtils.lerp(d.openAngle, d.targetAngle, dt * 6);
-                d.pivot.rotation.y = d.openAngle;
-            });
-
             let activeViewFloor = playerRef.current.floor;
 
             if (phaseRef.current === 'playing') {
@@ -1259,12 +1245,6 @@ export default function Scp087Game({
                 camera.rotation.x = p.pitch;
                 camera.rotation.z = cameraRollRef.current;
 
-                // Sway handheld 3D flashlight naturally with walk/breathing
-                fpFlashlight.rig.visible = true;
-                fpFlashlight.rig.position.x = 0.28 + Math.cos(bobPhase * 0.5) * (mag > 0.05 ? 0.018 : 0.003);
-                fpFlashlight.rig.position.y = -0.24 + Math.abs(Math.sin(bobPhase * 0.5)) * (mag > 0.05 ? 0.022 : 0.004);
-                fpFlashlight.lensMat.color.setHex(flashlightRef.current ? 0xfef3c7 : 0x27272a);
-
                 // Update own participant record
                 const me = participantsRef.current.get(myIdRef.current);
                 if (me) {
@@ -1276,8 +1256,22 @@ export default function Scp087Game({
                     me.floor = p.floor;
                 }
 
-                // Flashlight follows camera
-                flashlight.intensity = flashlightRef.current ? 18.0 : 0;
+                // DYNAMIC DARKNESS: The deeper you walk into a corridor (z < DOOR_Z), the darker & scarier it gets!
+                const tunnelIdx = getTunnelIndexAt(p.x, p.z);
+                let tunnelDepthRatio = 0;
+                if (tunnelIdx >= 0 && p.z < FLOOR_LAYOUT.DOOR_Z) {
+                    tunnelDepthRatio = Math.max(
+                        0,
+                        Math.min(1, (FLOOR_LAYOUT.DOOR_Z - p.z) / (FLOOR_LAYOUT.DOOR_Z - FLOOR_LAYOUT.TUNNEL_TRIGGER_Z))
+                    );
+                    // Trigger outcome when walking deep into the dark corridor!
+                    if (p.z <= FLOOR_LAYOUT.TUNNEL_TRIGGER_Z && !p.doorLocked) {
+                        openDoor(tunnelIdx);
+                    }
+                }
+                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.058 + tunnelDepthRatio * 0.24, dt * 6);
+                const baseBeam = flashlightRef.current ? 12.0 : 0;
+                flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.85);
                 chamber.entityMesh.visible = false;
 
                 // Proximity checks for HUD prompts (door & wall paper)
@@ -1287,7 +1281,7 @@ export default function Scp087Game({
                     setElapsedSec(Math.floor((now - startTimeRef.current) / 1000));
                     setStamina(Math.round(staminaRef.current));
 
-                    const paperDist = Math.hypot(p.x - (-2.8), p.z - 1.5);
+                    const paperDist = Math.hypot(p.x - (-4.15), p.z - 1.6);
                     setNearPaper(paperDist < 3.6);
 
                     let nearDoorIdx = null;
