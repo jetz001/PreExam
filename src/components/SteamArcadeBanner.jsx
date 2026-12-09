@@ -455,7 +455,7 @@ const FEATURED_GAMES = [
         logoMain: 'บันไดมรณะขึ้นชั้น',
         ribbonText: 'NEW HORROR 3D',
         ribbonColor: 'bg-red-700',
-        ratingLine: 'หนีตาย 3D มุมมองบุคคลที่ 1 • เดินเข้าทางแยกมืด 4 ช่อง • สุ่มข้อสอบ D1',
+        ratingLine: '',
         trendTitle: 'เกมสยองขวัญใหม่ล่าสุด!',
         trendSub: 'ยิ่งเดินยิ่งมืด • ผีหลอกตายทันที • 1-4P Spectator',
         priceBadge: 'เล่นฟรี',
@@ -566,9 +566,11 @@ export default function SteamArcadeBanner() {
                         <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
                             {game.title}
                         </h2>
-                        <p className="text-[#66c0f4] text-xs sm:text-sm font-bold mt-1">
-                            {game.ratingLine}
-                        </p>
+                        {game.ratingLine && (
+                            <p className="text-[#66c0f4] text-xs sm:text-sm font-bold mt-1">
+                                {game.ratingLine}
+                            </p>
+                        )}
 
                         {/* Steam 2x2 Screenshot Preview Grid */}
                         <div className="grid grid-cols-2 gap-2 mt-3.5">

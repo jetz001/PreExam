@@ -825,9 +825,6 @@ export default function Arcade() {
                                         LIVE LOBBY
                                     </span>
                                 </div>
-                                <p className="text-indigo-100/85 text-sm sm:text-base font-semibold mt-1">
-                                    สร้างห้องเลือกด่าน + ใส่บอท หรือเข้าร่วมห้องเพื่อนได้เลย • จบเกมห้องปิดอัตโนมัติ
-                                </p>
                             </div>
                         </div>
 
@@ -876,7 +873,7 @@ export default function Arcade() {
                                     </span>
                                 </h2>
                                 <p className="text-white/70 text-xs sm:text-sm font-semibold mt-0.5">
-                                    รอผู้เล่น {waitingCount} ห้อง • กำลังแข่งอยู่ {playingCount} ห้อง (จบเกมแล้วห้องหายทันที)
+                                    รอผู้เล่น {waitingCount} ห้อง • กำลังแข่งอยู่ {playingCount} ห้อง
                                 </p>
                             </div>
 
@@ -906,7 +903,6 @@ export default function Arcade() {
                             </div>
                         ) : filteredRooms.length === 0 ? (
                             <div className="text-center py-14 px-5 rounded-2xl bg-black/20 border border-dashed border-white/20">
-                                <Sparkles className="w-10 h-10 text-amber-300 mx-auto mb-3" />
                                 <h3 className="text-xl font-black text-white mb-1">ยังไม่มีห้องเปิดอยู่ในตอนนี้</h3>
                                 <p className="text-white/75 text-sm font-semibold mb-5">
                                     กดสร้างห้องใหม่ เลือกด่าน ใส่บอท แล้วเริ่มแข่งได้เลย!
