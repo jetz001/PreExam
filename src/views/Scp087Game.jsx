@@ -34,6 +34,7 @@ import {
     createDoorPlaqueTexture,
     createFloorStencilTexture,
     createSurvivorAvatar,
+    createFirstPersonFlashlightRig,
 } from '../utils/scp087Scene';
 
 export const SCP_MAPS = [
@@ -251,6 +252,9 @@ export default function Scp087Game({
     const [floorBanner, setFloorBanner] = useState(null);
     const [wrongQuestionRecord, setWrongQuestionRecord] = useState(null);
     const [jumpscareFlash, setJumpscareFlash] = useState(false);
+    const [stamina, setStamina] = useState(100);
+    const [floorFade, setFloorFade] = useState(false);
+    const [killFeed, setKillFeed] = useState([]);
 
     // Roster & Spectator state (1-4 players)
     const [survivors, setSurvivors] = useState([]);
@@ -291,7 +295,9 @@ export default function Scp087Game({
     spectateTargetRef.current = spectateTargetId;
 
     // Controls refs
-    const keysRef = useRef({ w: false, a: false, s: false, d: false });
+    const keysRef = useRef({ w: false, a: false, s: false, d: false, shift: false });
+    const staminaRef = useRef(100);
+    const cameraRollRef = useRef(0);
     const joyRef = useRef({ active: false, dx: 0, dy: 0, startX: 0, startY: 0, touchId: null });
     const lookTouchRef = useRef({ active: false, lastX: 0, lastY: 0, touchId: null });
 
@@ -310,6 +316,14 @@ export default function Scp087Game({
     }, []);
 
     // Sync HUD survivors list from participantsRef
+    const pushFeedEvent = useCallback((text, tone = 'info') => {
+        const id = `${Date.now()}_${Math.random()}`;
+        setKillFeed((prev) => [{ id, text, tone }, ...prev].slice(0, 4));
+        setTimeout(() => {
+            setKillFeed((prev) => prev.filter((item) => item.id !== id));
+        }, 5000);
+    }, []);
+
     const syncSurvivorsHud = useCallback(() => {
         const list = Array.from(participantsRef.current.values()).map((p) => ({
             id: p.id,
@@ -505,9 +519,10 @@ export default function Scp087Game({
                     submitScoreOnce(true, floorPlanRef.current.length, finalTime);
                 }, 900);
             } else {
-                // Ascend to next floor!
+                // Ascend to next floor with smooth dark transition!
                 const nextFloor = p.floor + 1;
                 setFloorBanner(`ประตูถูกต้อง! กำลังขึ้นสู่ชั้นที่ ${nextFloor} / ${floorPlanRef.current.length}`);
+                setTimeout(() => setFloorFade(true), 450);
                 setTimeout(() => {
                     p.floor = nextFloor;
                     p.x = 0;
@@ -523,6 +538,7 @@ export default function Scp087Game({
                     const me = participantsRef.current.get(myIdRef.current);
                     if (me) me.floor = nextFloor;
                     syncSurvivorsHud();
+                    setTimeout(() => setFloorFade(false), 180);
                     setTimeout(() => setFloorBanner(null), 1700);
                 }, 850);
             }
@@ -852,6 +868,7 @@ export default function Scp087Game({
             const k = e.key.toLowerCase();
             if (k === 'w' || e.key === 'ArrowUp') keysRef.current.w = true;
             if (k === 's' || e.key === 'ArrowDown') keysRef.current.s = true;
+            if (e.key === 'Shift') keysRef.current.shift = true;
             if (k === 'a' || e.key === 'ArrowLeft') {
                 keysRef.current.a = true;
                 if (phaseRef.current === 'spectating') cycleSpectateTarget('prev');
@@ -913,6 +930,7 @@ export default function Scp087Game({
             const k = e.key.toLowerCase();
             if (k === 'w' || e.key === 'ArrowUp') keysRef.current.w = false;
             if (k === 's' || e.key === 'ArrowDown') keysRef.current.s = false;
+            if (e.key === 'Shift') keysRef.current.shift = false;
             if (k === 'a' || e.key === 'ArrowLeft') keysRef.current.a = false;
             if (k === 'd' || e.key === 'ArrowRight') keysRef.current.d = false;
         };
@@ -972,12 +990,16 @@ export default function Scp087Game({
         const ambient = new THREE.AmbientLight(0x475569, 0.85);
         scene.add(ambient);
 
-        // Player-mounted bright flashlight (SpotLight + Target)
+        // Player-mounted bright flashlight (SpotLight + Target) + 3D handheld flashlight rig
         const flashlight = new THREE.SpotLight(0xfff6dd, 18.0, 34.0, Math.PI / 3.4, 0.55, 0.85);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
         flashlight.target = flashTarget;
+
+        const fpFlashlight = createFirstPersonFlashlightRig();
+        camera.add(fpFlashlight.rig);
+        scene.add(camera);
 
         // Build stairwell chamber
         const chamber = buildStairwellChamber();
@@ -1085,17 +1107,20 @@ export default function Scp087Game({
                             if (bot.floor >= plan.length) {
                                 bot.status = 'escaped';
                                 bot.escapedTime = (performance.now() - startTimeRef.current) / 1000;
+                                pushFeedEvent(`🏆 ${bot.name} หนีออกจากบันไดมรณะสำเร็จ!`, 'escaped');
                                 changed = true;
                             } else {
                                 bot.floor += 1;
                                 bot.x = (Math.random() - 0.5) * 1.1;
                                 bot.z = FLOOR_LAYOUT.STAIR_START_Z - 0.5;
                                 bs.stage = 'climb';
+                                pushFeedEvent(`▲ ${bot.name} ขึ้นสู่ชั้นที่ ${bot.floor} แล้ว`, 'info');
                                 changed = true;
                             }
                         } else {
                             bot.status = 'dead';
                             bot.diedOnFloor = bot.floor;
+                            pushFeedEvent(`💀 ${bot.name} เปิดประตูผิดที่ชั้น ${bot.floor} และเสียชีวิต!`, 'dead');
                             changed = true;
                             // If we are currently spectating this bot, show shock & auto-switch!
                             if (phaseRef.current === 'spectating' && spectateTargetRef.current === bot.id) {
@@ -1147,6 +1172,12 @@ export default function Scp087Game({
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
             chamber.stairBulb.intensity = flicker > 0.92 ? 1.8 : 4.6 + Math.sin(now * 0.004) * 0.4;
 
+            // Drift horror dust motes slowly
+            if (chamber.dustParticles) {
+                chamber.dustParticles.rotation.y += dt * 0.018;
+                chamber.dustParticles.position.y = Math.sin(now * 0.0006) * 0.18;
+            }
+
             // Animate doors swinging open
             chamber.doors.forEach((d) => {
                 d.openAngle = THREE.MathUtils.lerp(d.openAngle, d.targetAngle, dt * 6);
@@ -1175,10 +1206,26 @@ export default function Scp087Game({
                 }
 
                 const mag = Math.hypot(forward, strafe);
+                const isSprinting = keysRef.current.shift && mag > 0.05 && staminaRef.current > 4;
+                if (isSprinting) {
+                    staminaRef.current = Math.max(0, staminaRef.current - dt * 28);
+                } else {
+                    staminaRef.current = Math.min(100, staminaRef.current + dt * 16);
+                }
+
+                // Dynamic FOV (widens slightly when sprinting) & smooth strafe camera roll
+                const targetFov = isSprinting ? 78 : 72;
+                if (Math.abs(camera.fov - targetFov) > 0.05) {
+                    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 8);
+                    camera.updateProjectionMatrix();
+                }
+                const targetRoll = -strafe * 0.028;
+                cameraRollRef.current = THREE.MathUtils.lerp(cameraRollRef.current, targetRoll, dt * 10);
+
                 if (mag > 0.05) {
                     const nf = forward / Math.max(1, mag);
                     const ns = strafe / Math.max(1, mag);
-                    const speed = 3.6;
+                    const speed = isSprinting ? 5.6 : 3.7;
                     const sinY = Math.sin(p.yaw);
                     const cosY = Math.cos(p.yaw);
                     const nextX = p.x + (-sinY * nf + cosY * ns) * speed * dt;
@@ -1186,17 +1233,24 @@ export default function Scp087Game({
                     const clamped = clampPlayerPosition(nextX, nextZ);
                     p.x = clamped.x;
                     p.z = clamped.z;
-                    bobPhase += dt * 9.5;
+                    bobPhase += dt * (isSprinting ? 14.0 : 9.5);
                     audioRef.current?.playFootstep();
                 }
 
                 const groundY = getFloorElevationAt(p.x, p.z);
-                const bobOffset = mag > 0.05 ? Math.sin(bobPhase) * 0.055 : Math.sin(now * 0.0018) * 0.012;
+                const bobOffset = mag > 0.05 ? Math.sin(bobPhase) * (isSprinting ? 0.08 : 0.055) : Math.sin(now * 0.0018) * 0.012;
                 p.y = groundY + FLOOR_LAYOUT.PLAYER_EYE_HEIGHT + bobOffset;
 
                 camera.position.set(p.x, p.y, p.z);
                 camera.rotation.y = p.yaw;
                 camera.rotation.x = p.pitch;
+                camera.rotation.z = cameraRollRef.current;
+
+                // Sway handheld 3D flashlight naturally with walk/breathing
+                fpFlashlight.rig.visible = true;
+                fpFlashlight.rig.position.x = 0.28 + Math.cos(bobPhase * 0.5) * (mag > 0.05 ? 0.018 : 0.003);
+                fpFlashlight.rig.position.y = -0.24 + Math.abs(Math.sin(bobPhase * 0.5)) * (mag > 0.05 ? 0.022 : 0.004);
+                fpFlashlight.lensMat.color.setHex(flashlightRef.current ? 0xfef3c7 : 0x27272a);
 
                 // Update own participant record
                 const me = participantsRef.current.get(myIdRef.current);
@@ -1218,6 +1272,7 @@ export default function Scp087Game({
                 if (hudTimer > 0.12) {
                     hudTimer = 0;
                     setElapsedSec(Math.floor((now - startTimeRef.current) / 1000));
+                    setStamina(Math.round(staminaRef.current));
 
                     const paperDist = Math.hypot(p.x - (-2.8), p.z - 1.5);
                     setNearPaper(paperDist < 3.6);
@@ -1494,13 +1549,57 @@ export default function Scp087Game({
             {/* 3D WebGL Viewport */}
             <div ref={mountRef} className="w-full h-full" />
 
-            {/* Subtle dark horror vignette */}
+            {/* Subtle dark horror vignette + rising red tension pulse */}
             <div
-                className="pointer-events-none fixed inset-0"
+                className="pointer-events-none fixed inset-0 transition-opacity duration-500"
                 style={{
-                    background: 'radial-gradient(circle at center, transparent 48%, rgba(0,0,0,0.82) 100%)',
+                    background: `radial-gradient(circle at center, transparent 52%, rgba(${Math.round(40 + (currentFloor / totalFloors) * 95)},0,0,${0.48 + (currentFloor / totalFloors) * 0.28}) 100%)`,
                 }}
             />
+
+            {/* Smooth Floor Transition Fade */}
+            <div
+                className={`pointer-events-none fixed inset-0 z-40 bg-black transition-opacity duration-300 ${
+                    floorFade ? 'opacity-100' : 'opacity-0'
+                }`}
+            />
+
+            {/* Live Kill / Progress Feed (Left Side) */}
+            {killFeed.length > 0 && (
+                <div className="pointer-events-none fixed top-20 left-3 z-30 flex flex-col gap-1.5 max-w-xs">
+                    {killFeed.map((ev) => (
+                        <div
+                            key={ev.id}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md border shadow-lg ${
+                                ev.tone === 'dead'
+                                    ? 'bg-red-950/85 border-red-600/60 text-red-100'
+                                    : ev.tone === 'escaped'
+                                        ? 'bg-emerald-950/85 border-emerald-500/60 text-emerald-100'
+                                        : 'bg-zinc-950/80 border-zinc-700/70 text-zinc-200'
+                            }`}
+                        >
+                            {ev.text}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Sprint Stamina Bar (Bottom Right) */}
+            {phase === 'playing' && !isMobile && (
+                <div className="pointer-events-none fixed bottom-5 right-5 z-30 flex flex-col items-end gap-1">
+                    <div className="text-[10px] font-mono tracking-wider text-zinc-400">
+                        STAMINA [SHIFT วิ่ง]
+                    </div>
+                    <div className="w-32 h-2 rounded-full bg-zinc-900/90 border border-zinc-700 overflow-hidden">
+                        <div
+                            className={`h-full transition-all duration-100 ${
+                                stamina < 25 ? 'bg-red-500' : 'bg-amber-400'
+                            }`}
+                            style={{ width: `${stamina}%` }}
+                        />
+                    </div>
+                </div>
+            )}
 
             {/* Jumpscare Red Strobe Overlay */}
             {jumpscareFlash && (

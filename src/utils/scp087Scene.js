@@ -606,7 +606,27 @@ export function buildStairwellChamber() {
         });
     });
 
-    // ─── 5. SCP-087-1 ENTITY (Hidden until jumpscare) ───
+    // ─── 5. FLOATING DUST MOTES IN THE AIR (Horror Atmosphere) ───
+    const dustCount = 180;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+        dustPos[i * 3] = (Math.random() - 0.5) * 12;
+        dustPos[i * 3 + 1] = Math.random() * 7.5;
+        dustPos[i * 3 + 2] = -5.2 + Math.random() * 15.5;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({
+        color: 0xd6d3d1,
+        size: 0.045,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+    });
+    const dustParticles = new THREE.Points(dustGeo, dustMat);
+    group.add(dustParticles);
+
+    // ─── 6. SCP-087-1 ENTITY (Hidden until jumpscare) ───
     const entityTex = createScpEntityTexture();
     const entityMat = new THREE.MeshBasicMaterial({
         map: entityTex,
@@ -626,7 +646,44 @@ export function buildStairwellChamber() {
         paperLight,
         doors,
         entityMesh,
+        dustParticles,
     };
+}
+
+/**
+ * First-person 3D handheld flashlight attached to camera for tactile game feel.
+ */
+export function createFirstPersonFlashlightRig() {
+    const rig = new THREE.Group();
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0x18181b,
+        metalness: 0.78,
+        roughness: 0.35,
+    });
+    const gripMat = new THREE.MeshStandardMaterial({
+        color: 0x27272a,
+        metalness: 0.25,
+        roughness: 0.85,
+    });
+    const lensMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.28, 12), gripMat);
+    barrel.rotation.x = Math.PI / 2;
+    rig.add(barrel);
+
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.034, 0.08, 12), bodyMat);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = -0.16;
+    rig.add(head);
+
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 12), lensMat);
+    lens.position.z = -0.201;
+    lens.rotation.y = Math.PI;
+    rig.add(lens);
+
+    rig.position.set(0.28, -0.24, -0.45);
+    return { rig, lensMat };
 }
 
 /**
