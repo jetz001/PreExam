@@ -1,4 +1,24 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+const SOLDIER_GLB_URL = '/arcade/stairwell-404/soldier.glb';
+let soldierPromise = null;
+
+function loadSoldierTemplate() {
+    if (!soldierPromise) {
+        const loader = new GLTFLoader();
+        soldierPromise = new Promise((resolve) => {
+            loader.load(
+                SOLDIER_GLB_URL,
+                (gltf) => resolve(gltf),
+                undefined,
+                () => resolve(null)
+            );
+        });
+    }
+    return soldierPromise;
+}
 
 /**
  * STAIRWELL 404 — Cinematic Realistic Horror 3D Scene Builder
@@ -673,120 +693,23 @@ export function createFirstPersonFlashlightRig() {
 }
 
 /**
- * Cinematic realistic human survivor rig (~1.76m tall, dark tactical horror attire)
- * with realistic articulated walk cycle & idle breathing motion (NO cartoon proportions!).
+ * Photorealistic rigged human survivor (.glb with skeletal Idle / Walk / Run animations)
+ * cloned via SkeletonUtils so all 1-4 players/bots animate independently.
  */
 export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0) {
     const group = new THREE.Group();
 
-    const jacketColors = [0x1c222b, 0x241e20, 0x1a2621, 0x232229];
-    const jacketMat = new THREE.MeshStandardMaterial({
-        color: jacketColors[Math.abs(avatarIndex) % jacketColors.length],
-        roughness: 0.85,
-        metalness: 0.08,
-    });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.9 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.7 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc29e84, roughness: 0.72 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x121010, roughness: 0.9 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.5, emissive: colorHex, emissiveIntensity: 0.2 });
+    // Subtle dark silhouette placeholder shown only for ~150ms while GLB loads
+    const placeholder = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.22, 1.65, 10),
+        new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 })
+    );
+    placeholder.position.y = 0.85;
+    group.add(placeholder);
 
-    const bodyRoot = new THREE.Group();
-    group.add(bodyRoot);
-
-    // Pelvis / hips (y = 0.92)
-    const hips = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.2), pantsMat);
-    hips.position.y = 0.92;
-    bodyRoot.add(hips);
-
-    // Realistic torso + tactical coat collar + shoulder strap
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.22), jacketMat);
-    torso.position.y = 1.24;
-    bodyRoot.add(torso);
-
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.88 }));
-    backpack.position.set(0, 1.24, 0.16);
-    bodyRoot.add(backpack);
-
-    // Subtle glowing team patch on back & chest so teammates are recognizable in darkness
-    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.02), accentMat);
-    patch.position.set(0, 1.38, 0.235);
-    bodyRoot.add(patch);
-
-    // Neck & realistic proportioned head
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.1, 10), skinMat);
-    neck.position.y = 1.53;
-    bodyRoot.add(neck);
-
-    const headGroup = new THREE.Group();
-    headGroup.position.y = 1.65;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 14), skinMat);
-    head.scale.set(0.92, 1.08, 0.98);
-    headGroup.add(head);
-
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    hair.position.set(0, 0.02, 0.01);
-    hair.scale.set(0.95, 1.06, 1.02);
-    headGroup.add(hair);
-    bodyRoot.add(headGroup);
-
-    // Articulated Left & Right Legs (hip pivot -> thigh -> shin -> boot)
-    const makeLeg = (xOffset) => {
-        const hipPivot = new THREE.Group();
-        hipPivot.position.set(xOffset, 0.88, 0);
-
-        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.065, 0.44, 10), pantsMat);
-        thigh.position.y = -0.22;
-        hipPivot.add(thigh);
-
-        const kneePivot = new THREE.Group();
-        kneePivot.position.y = -0.44;
-        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.4, 10), pantsMat);
-        shin.position.y = -0.2;
-        kneePivot.add(shin);
-
-        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.24), bootMat);
-        boot.position.set(0, -0.4, -0.04);
-        kneePivot.add(boot);
-
-        hipPivot.add(kneePivot);
-        bodyRoot.add(hipPivot);
-        return { hipPivot, kneePivot };
-    };
-    const leftLeg = makeLeg(-0.11);
-    const rightLeg = makeLeg(0.11);
-
-    // Articulated Left Arm (swings naturally while walking)
-    const leftArm = new THREE.Group();
-    leftArm.position.set(-0.24, 1.44, 0);
-    const lUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.32, 8), jacketMat);
-    lUpper.position.y = -0.16;
-    const lFore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 8), jacketMat);
-    lFore.position.set(0, -0.44, -0.04);
-    lFore.rotation.x = 0.2;
-    const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skinMat);
-    lHand.position.set(0, -0.58, -0.07);
-    leftArm.add(lUpper, lFore, lHand);
-    bodyRoot.add(leftArm);
-
-    // Articulated Right Arm (raised forward holding a real flashlight!)
-    const rightArm = new THREE.Group();
-    rightArm.position.set(0.24, 1.44, 0);
-    const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.3, 8), jacketMat);
-    rUpper.position.set(0, -0.12, -0.08);
-    rUpper.rotation.x = 0.72;
-    const rFore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 8), jacketMat);
-    rFore.position.set(0, -0.22, -0.28);
-    rFore.rotation.x = 1.45;
-    const rTorch = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.022, 0.22, 8), bootMat);
-    rTorch.rotation.x = Math.PI / 2;
-    rTorch.position.set(0, -0.22, -0.44);
-    rightArm.add(rUpper, rFore, rTorch);
-    bodyRoot.add(rightArm);
-
-    // Survivor's volumetric flashlight cone extending from hand torch
-    const beamGeo = new THREE.ConeGeometry(0.72, 4.4, 14, 1, true);
-    beamGeo.translate(0, -2.2, 0);
+    // Survivor's volumetric flashlight cone extending forward (-Z)
+    const beamGeo = new THREE.ConeGeometry(0.75, 4.5, 14, 1, true);
+    beamGeo.translate(0, -2.25, 0);
     beamGeo.rotateX(Math.PI / 2);
     const beamMat = new THREE.MeshBasicMaterial({
         color: 0xfef3c7,
@@ -796,8 +719,13 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
         depthWrite: false,
     });
     const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(0.24, 1.22, -0.52);
+    beam.position.set(0.2, 1.32, -0.35);
     group.add(beam);
+
+    // Subtle survivor rim light so realistic character reads crisply in dark stairwell
+    const rimLight = new THREE.PointLight(0xdbeafe, 1.1, 3.2, 1.8);
+    rimLight.position.set(0, 1.55, 0.45);
+    group.add(rimLight);
 
     // Clean cinema-style nameplate
     const canvas = document.createElement('canvas');
@@ -818,47 +746,95 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     nameTex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex, transparent: true }));
     sprite.scale.set(1.25, 0.28, 1);
-    sprite.position.set(0, 2.02, 0);
+    sprite.position.set(0, 2.08, 0);
     group.add(sprite);
 
-    let walkCycle = Math.random() * Math.PI * 2;
-    let breathCycle = Math.random() * Math.PI * 2;
-    let lastX = null;
-    let lastZ = null;
-    let moveBlend = 0;
+    const anim = {
+        mixer: null,
+        idleAction: null,
+        walkAction: null,
+        runAction: null,
+        currentState: 'idle',
+        lastX: null,
+        lastZ: null,
+    };
+
+    const tintPalette = [0xffffff, 0xd4d4d8, 0xcbd5e1, 0xd6d3d1];
+    const tintColor = new THREE.Color(tintPalette[Math.abs(avatarIndex) % tintPalette.length]);
+
+    loadSoldierTemplate().then((gltf) => {
+        if (!gltf || !gltf.scene) return;
+        const model = SkeletonUtils.clone(gltf.scene);
+        model.traverse((node) => {
+            if (node.isMesh) {
+                node.frustumCulled = false;
+                if (node.material) {
+                    const mat = node.material.clone();
+                    if (mat.color) mat.color.multiply(tintColor);
+                    node.material = mat;
+                }
+            }
+        });
+
+        // Soldier.glb faces +Z by default, ~1.8m tall — rotate to face -Z (forward)
+        model.scale.setScalar(0.98);
+        model.rotation.y = 0;
+        model.position.set(0, 0, 0);
+
+        placeholder.visible = false;
+        group.add(model);
+
+        if (gltf.animations && gltf.animations.length > 0) {
+            const mixer = new THREE.AnimationMixer(model);
+            const findClip = (keyword) =>
+                gltf.animations.find((c) => c.name.toLowerCase().includes(keyword));
+
+            const idleClip = findClip('idle') || gltf.animations[0];
+            const walkClip = findClip('walk') || idleClip;
+            const runClip = findClip('run') || walkClip;
+
+            const idleAction = mixer.clipAction(idleClip);
+            const walkAction = mixer.clipAction(walkClip);
+            const runAction = mixer.clipAction(runClip);
+
+            idleAction.play();
+            anim.mixer = mixer;
+            anim.idleAction = idleAction;
+            anim.walkAction = walkAction;
+            anim.runAction = runAction;
+        }
+    });
+
+    const transitionTo = (nextState) => {
+        if (anim.currentState === nextState || !anim.mixer) return;
+        const map = {
+            idle: anim.idleAction,
+            walk: anim.walkAction,
+            run: anim.runAction,
+        };
+        const fromAction = map[anim.currentState];
+        const toAction = map[nextState];
+        anim.currentState = nextState;
+        if (!toAction || fromAction === toAction) return;
+
+        toAction.reset().setEffectiveWeight(1).play();
+        if (fromAction) {
+            fromAction.crossFadeTo(toAction, 0.2, false);
+        }
+    };
 
     const update = (dt, x, z) => {
-        let speed = 0;
-        if (lastX !== null && lastZ !== null && dt > 0.0001) {
-            speed = Math.hypot(x - lastX, z - lastZ) / dt;
+        if (anim.lastX !== null && anim.lastZ !== null && dt > 0.0001) {
+            const speed = Math.hypot(x - anim.lastX, z - anim.lastZ) / dt;
+            if (speed > 3.6) transitionTo('run');
+            else if (speed > 0.22) transitionTo('walk');
+            else transitionTo('idle');
         }
-        lastX = x;
-        lastZ = z;
-
-        const targetBlend = speed > 0.25 ? 1 : 0;
-        moveBlend = THREE.MathUtils.lerp(moveBlend, targetBlend, dt * 10);
-        breathCycle += dt * 2.1;
-
-        if (moveBlend > 0.02) {
-            walkCycle += dt * Math.min(12, 5.5 + speed * 1.4);
+        anim.lastX = x;
+        anim.lastZ = z;
+        if (anim.mixer) {
+            anim.mixer.update(dt);
         }
-
-        const stride = Math.sin(walkCycle) * 0.62 * moveBlend;
-        const oppStride = Math.sin(walkCycle + Math.PI) * 0.62 * moveBlend;
-
-        // Natural leg stride + knee bend on back-swing
-        leftLeg.hipPivot.rotation.x = stride;
-        leftLeg.kneePivot.rotation.x = Math.max(0, -stride * 0.85);
-        rightLeg.hipPivot.rotation.x = oppStride;
-        rightLeg.kneePivot.rotation.x = Math.max(0, -oppStride * 0.85);
-
-        // Natural counter-swing of left arm + slight torch sway on right arm
-        leftArm.rotation.x = oppStride * 0.7;
-        rightArm.rotation.x = Math.sin(walkCycle) * 0.08 * moveBlend + Math.sin(breathCycle) * 0.025;
-
-        // Subtle realistic vertical stride bob + idle chest breathing
-        bodyRoot.position.y = Math.abs(Math.sin(walkCycle)) * 0.045 * moveBlend + Math.sin(breathCycle) * 0.012 * (1 - moveBlend);
-        headGroup.rotation.y = Math.sin(breathCycle * 0.6) * 0.14 * (1 - moveBlend);
     };
 
     return { group, beam, update };
