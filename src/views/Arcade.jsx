@@ -28,6 +28,7 @@ import api from '../services/api';
 import ArcadeChat from '../components/ArcadeChat';
 import SpaceQuizShooter from './SpaceQuizShooter';
 import KartRallyGame, { KART_MAPS } from './KartRallyGame';
+import Scp087Game, { SCP_MAPS } from './Scp087Game';
 import SteamArcadeBanner from '../components/SteamArcadeBanner';
 
 /* ─────────────────────────────────────────────
@@ -70,6 +71,25 @@ const ARCADE_CATALOG = {
             { id: 'marathon-20', label: 'มาราธอน 20 ข้อ', desc: 'จัดเต็มคลังข้อสอบ เก็บแต้มยาวๆ', questionLimit: 20, playMode: 'solo' },
             { id: 'battle-2p', label: 'ดวล 2P บนจอเดียว', desc: 'แข่งยิงคำตอบ 2 คนพร้อมกัน', questionLimit: 10, playMode: 'multi' },
         ],
+    },
+    'scp-087': {
+        type: 'scp-087',
+        gameId: 'scp-087-ascent',
+        title: 'SCP-087: บันไดมรณะขึ้นชั้น',
+        shortTitle: 'SCP-087',
+        subtitle: 'หนีตาย 3D มุมมองบุคคลที่ 1 สุ่มข้อสอบ D1 & ประตูทางแยก',
+        badgeText: 'HORROR ESCAPE',
+        maxPlayers: 4,
+        defaultBots: 3,
+        headerGradient: 'from-red-900 via-rose-800 to-zinc-900',
+        borderAccent: 'border-red-500/60',
+        glowColor: 'rgba(220, 38, 38, 0.45)',
+        maps: SCP_MAPS.map((m) => ({
+            id: m.id,
+            label: m.label,
+            desc: m.desc,
+            floors: m.floors,
+        })),
     },
 };
 
@@ -455,6 +475,21 @@ export default function Arcade() {
 
     // ─── RENDER ACTIVE GAME FULLSCREEN ───
     if (playingSession) {
+        if (playingSession.gameType === 'scp-087') {
+            return (
+                <div className="fixed inset-0 z-[120] bg-black flex flex-col overflow-hidden">
+                    <Scp087Game
+                        mapId={playingSession.mapId}
+                        roomId={playingSession.roomId}
+                        roster={playingSession.roster}
+                        playerName={player.name}
+                        gameId="scp-087-ascent"
+                        onRaceFinish={handleGameFinish}
+                        onExit={handleExitGame}
+                    />
+                </div>
+            );
+        }
         if (playingSession.gameType === 'kart-rally') {
             return (
                 <div className="fixed inset-0 z-[120] bg-[#0b132b] flex flex-col overflow-hidden">
@@ -850,6 +885,7 @@ export default function Arcade() {
                             <div className="flex items-center gap-1.5 bg-black/30 p-1 rounded-2xl border border-white/10 self-start sm:self-auto">
                                 {[
                                     { id: 'all', label: 'ทุกเกม' },
+                                    { id: 'scp-087', label: '👻 SCP-087' },
                                     { id: 'kart-rally', label: '🏎️ Kart GP' },
                                     { id: 'space-quiz', label: '🚀 Space Quiz' },
                                 ].map((tab) => (
@@ -883,7 +919,7 @@ export default function Arcade() {
                                 </p>
                                 <button
                                     type="button"
-                                    onClick={() => openCreateModal(filterGame === 'space-quiz' ? 'space-quiz' : 'kart-rally')}
+                                    onClick={() => openCreateModal(filterGame === 'all' ? 'scp-087' : filterGame)}
                                     className="px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-base shadow-lg inline-flex items-center gap-2 cursor-pointer"
                                 >
                                     <Plus className="w-5 h-5" strokeWidth={3} />
