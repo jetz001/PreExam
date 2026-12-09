@@ -824,17 +824,18 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
         { x1: 2.4, x2: 3.6 },
         { x1: 5.4, x2: 6.8 },
     ];
+    // Pillars stop strictly at y = 2.9 (below lintel) so ZERO co-planar Z-fighting with lintel!
     wallPillars.forEach(({ x1, x2 }) => {
         const w = x2 - x1;
         const cx = (x1 + x2) / 2;
-        const col = new THREE.Mesh(new THREE.BoxGeometry(w, chamberH, 0.42), wallMat);
-        col.position.set(cx, ly + chamberH / 2, FLOOR_LAYOUT.DOOR_Z);
+        const col = new THREE.Mesh(new THREE.BoxGeometry(w, 2.9, 0.42), wallMat);
+        col.position.set(cx, ly + 1.45, FLOOR_LAYOUT.DOOR_Z);
         group.add(col);
     });
-    // Header lintel above all 4 openings (y: ly + 2.9 -> ly + chamberH)
-    const lintelH = chamberH - 2.9;
+    // Header lintel sits cleanly ABOVE pillars (y: ly + 2.902 -> ly + chamberH)
+    const lintelH = chamberH - 2.902;
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(chamberW, lintelH, 0.42), wallMat);
-    lintel.position.set(0, ly + 2.9 + lintelH / 2, FLOOR_LAYOUT.DOOR_Z);
+    lintel.position.set(0, ly + 2.902 + lintelH / 2, FLOOR_LAYOUT.DOOR_Z);
     group.add(lintel);
 
     // ─── 3. QUESTION PAPER ON WALL BOARD + HANGING HORROR BULBS ───
@@ -902,21 +903,22 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
         topGlow.position.set(0, tunnelH + 0.04, 0.02);
         tunnelGroup.add(topGlow);
 
-        // Deep dark tunnel floor, ceiling, left & right walls extending into pitch blackness
-        const tFloor = new THREE.Mesh(new THREE.BoxGeometry(tunnelW, 0.26, tunnelLen), darkTunnelMat);
-        tFloor.position.set(0, -0.13, -tunnelLen / 2);
+        // Deep dark tunnel floor, ceiling, left & right walls start at z = -0.22 (strictly behind pillars, zero Z-fighting!)
+        const tZCenter = -0.22 - tunnelLen / 2;
+        const tFloor = new THREE.Mesh(new THREE.BoxGeometry(tunnelW - 0.04, 0.26, tunnelLen), darkTunnelMat);
+        tFloor.position.set(0, -0.13, tZCenter);
         tunnelGroup.add(tFloor);
 
-        const tCeil = new THREE.Mesh(new THREE.BoxGeometry(tunnelW, 0.26, tunnelLen), darkTunnelMat);
-        tCeil.position.set(0, tunnelH + 0.13, -tunnelLen / 2);
+        const tCeil = new THREE.Mesh(new THREE.BoxGeometry(tunnelW - 0.04, 0.26, tunnelLen), darkTunnelMat);
+        tCeil.position.set(0, tunnelH + 0.13, tZCenter);
         tunnelGroup.add(tCeil);
 
         const tLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, tunnelH, tunnelLen), darkTunnelMat);
-        tLeft.position.set(-tunnelW / 2 - 0.08, tunnelH / 2, -tunnelLen / 2);
+        tLeft.position.set(-tunnelW / 2 - 0.08, tunnelH / 2, tZCenter);
         tunnelGroup.add(tLeft);
 
         const tRight = new THREE.Mesh(new THREE.BoxGeometry(0.16, tunnelH, tunnelLen), darkTunnelMat);
-        tRight.position.set(tunnelW / 2 + 0.08, tunnelH / 2, -tunnelLen / 2);
+        tRight.position.set(tunnelW / 2 + 0.08, tunnelH / 2, tZCenter);
         tunnelGroup.add(tRight);
 
         // Pitch-black abyss wall at the far end of the corridor
