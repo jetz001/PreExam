@@ -10,8 +10,32 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
  * - Rigged human survivor (.glb skeletal Idle/Walk/Run) re-textured in dark urban horror civilian attire (no military camo)
  */
 
-const SURVIVOR_GLB_URL = '/arcade/stairwell-404/soldier.glb';
-let survivorPromise = null;
+const WORKER_GLB_URLS = [
+    '/arcade/stairwell-404/workers/worker-1.glb',
+    '/arcade/stairwell-404/workers/worker-2.glb',
+    '/arcade/stairwell-404/workers/worker-3.glb',
+    '/arcade/stairwell-404/workers/worker-4.glb',
+];
+const workerCache = new Map();
+
+function loadWorkerTemplate(index) {
+    const safeIdx = ((index % WORKER_GLB_URLS.length) + WORKER_GLB_URLS.length) % WORKER_GLB_URLS.length;
+    if (!workerCache.has(safeIdx)) {
+        const loader = new GLTFLoader();
+        workerCache.set(
+            safeIdx,
+            new Promise((resolve) => {
+                loader.load(
+                    WORKER_GLB_URLS[safeIdx],
+                    (gltf) => resolve(gltf),
+                    undefined,
+                    () => resolve(null)
+                );
+            })
+        );
+    }
+    return workerCache.get(safeIdx);
+}
 
 export const GHOST_GLB_URLS = [
     '/arcade/stairwell-404/ghosts/ghost-1.glb',
@@ -1012,8 +1036,8 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
 }
 
 /**
- * Photorealistic rigged human survivor (.glb skeletal Idle / Walk / Run)
- * with custom dark urban horror civilian outfit texture (NO military camo!).
+ * Office Worker / Suit 3D rigged human survivor (.glb) with real skeletal bone
+ * Idle breathing & Walk/Run stride animation (Suit Man, Suit Woman, Formal Woman, Worker).
  */
 export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0, isMobile = false) {
     const group = new THREE.Group();
@@ -1025,9 +1049,8 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     placeholder.position.y = 0.85;
     group.add(placeholder);
 
-    // Skip per-avatar PointLight on mobile to save GPU fragment passes
     if (!isMobile) {
-        const rimLight = new THREE.PointLight(0xdbeafe, 0.9, 2.8, 1.8);
+        const rimLight = new THREE.PointLight(0xdbeafe, 1.2, 3.2, 1.4);
         rimLight.position.set(0, 1.55, 0.45);
         group.add(rimLight);
     }
@@ -1054,84 +1077,107 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     sprite.position.set(0, 2.08, 0);
     group.add(sprite);
 
-    const anim = {
-        mixer: null,
-        idleAction: null,
-        walkAction: null,
-        runAction: null,
-        currentState: 'idle',
-        lastX: null,
-        lastZ: null,
-    };
+    const bones = {};
+    const restRot = {};
+    let walkPhase = Math.random() * Math.PI * 2;
+    let breathPhase = Math.random() * Math.PI * 2;
+    let moveBlend = 0;
+    let lastX = null;
+    let lastZ = null;
+    let modelRoot = null;
 
-    const civilianTex = createCivilianSurvivorTexture(colorHex);
-
-    loadSurvivorTemplate().then((gltf) => {
+    loadWorkerTemplate(avatarIndex).then((gltf) => {
         if (!gltf || !gltf.scene) return;
         const model = SkeletonUtils.clone(gltf.scene);
         model.traverse((node) => {
             if (node.isMesh) {
                 node.frustumCulled = false;
-                // Replace military camo texture with dark horror civilian outfit material!
-                node.material = isMobile
-                    ? new THREE.MeshLambertMaterial({ map: civilianTex })
-                    : new THREE.MeshStandardMaterial({
-                        map: civilianTex,
-                        roughness: 0.88,
-                        metalness: 0.08,
+                if (isMobile && node.material && node.material.isMeshStandardMaterial) {
+                    const old = node.material;
+                    node.material = new THREE.MeshLambertMaterial({
+                        color: old.color ? old.color.clone() : new THREE.Color(0xffffff),
+                        map: old.map || null,
                     });
+                }
+            }
+            if (node.isBone && node.name) {
+                bones[node.name] = node;
+                restRot[node.name] = { x: node.rotation.x, y: node.rotation.y, z: node.rotation.z };
             }
         });
 
-        model.scale.setScalar(0.98);
-        model.rotation.y = 0;
-        model.position.set(0, 0, 0);
+        // Normalize height to realistic ~1.76m office worker facing forward (-Z)
+        model.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const scale = 1.76 / Math.max(rawSize.y, 0.01);
+        model.scale.setScalar(scale);
+        model.rotation.y = Math.PI;
+        model.updateMatrixWorld(true);
+
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+        model.updateMatrixWorld(true);
 
         placeholder.visible = false;
         group.add(model);
-
-        if (gltf.animations && gltf.animations.length > 0) {
-            const mixer = new THREE.AnimationMixer(model);
-            const findClip = (keyword) =>
-                gltf.animations.find((c) => c.name.toLowerCase().includes(keyword));
-
-            const idleClip = findClip('idle') || gltf.animations[0];
-            const walkClip = findClip('walk') || idleClip;
-            const runClip = findClip('run') || walkClip;
-
-            const idleAction = mixer.clipAction(idleClip);
-            const walkAction = mixer.clipAction(walkClip);
-            const runAction = mixer.clipAction(runClip);
-
-            idleAction.play();
-            anim.mixer = mixer;
-            anim.idleAction = idleAction;
-            anim.walkAction = walkAction;
-            anim.runAction = runAction;
-        }
+        modelRoot = model;
     });
 
-    const transitionTo = (nextState) => {
-        if (anim.currentState === nextState || !anim.mixer) return;
-        const map = { idle: anim.idleAction, walk: anim.walkAction, run: anim.runAction };
-        const fromAction = map[anim.currentState];
-        const toAction = map[nextState];
-        anim.currentState = nextState;
-        if (!toAction || fromAction === toAction) return;
-        toAction.reset().setEffectiveWeight(1).play();
-        if (fromAction) fromAction.crossFadeTo(toAction, 0.2, false);
-    };
-
     const update = (dt, x, z) => {
-        if (anim.lastX !== null && anim.lastZ !== null && dt > 0.0001) {
-            const speed = Math.hypot(x - anim.lastX, z - anim.lastZ) / dt;
-            if (speed > 3.6) transitionTo('run');
-            else if (speed > 0.22) transitionTo('walk');
-            else transitionTo('idle');
+        let speed = 0;
+        if (lastX !== null && lastZ !== null && dt > 0.0001) {
+            speed = Math.hypot(x - lastX, z - lastZ) / dt;
         }
-        anim.lastX = x;
-        anim.lastZ = z;
-        if (anim.mixer) anim.mixer.update(dt);
+        lastX = x;
+        lastZ = z;
+
+        const targetBlend = speed > 0.22 ? 1 : 0;
+        moveBlend = THREE.MathUtils.lerp(moveBlend, targetBlend, dt * 10);
+        breathPhase += dt * 2.2;
+        if (moveBlend > 0.02) {
+            walkPhase += dt * Math.min(12, 5.5 + speed * 1.4);
+        }
+
+        const stride = Math.sin(walkPhase) * 0.58 * moveBlend;
+        const oppStride = Math.sin(walkPhase + Math.PI) * 0.58 * moveBlend;
+
+        const setBoneX = (bName, delta) => {
+            if (bones[bName] && restRot[bName]) {
+                bones[bName].rotation.x = restRot[bName].x + delta;
+            }
+        };
+        const setBoneZ = (bName, delta) => {
+            if (bones[bName] && restRot[bName]) {
+                bones[bName].rotation.z = restRot[bName].z + delta;
+            }
+        };
+
+        // Relax arms down naturally from T-pose + swing during walk
+        setBoneZ('UpperArm.L', -1.15);
+        setBoneZ('UpperArm.R', 1.15);
+        setBoneX('UpperArm.L', oppStride * 0.65);
+        setBoneX('UpperArm.R', stride * 0.65);
+        setBoneX('LowerArm.L', -0.25 - Math.max(0, -oppStride) * 0.45);
+        setBoneX('LowerArm.R', -0.25 - Math.max(0, -stride) * 0.45);
+
+        // Realistic leg stride + knee bend
+        setBoneX('UpperLeg.L', stride);
+        setBoneX('UpperLeg.R', oppStride);
+        setBoneX('LowerLeg.L', Math.max(0, -stride * 0.85));
+        setBoneX('LowerLeg.R', Math.max(0, -oppStride * 0.85));
+
+        // Subtle torso breathing & head look-around when idle
+        setBoneX('Chest', Math.sin(breathPhase) * 0.03 * (1 - moveBlend));
+        if (bones['Head'] && restRot['Head']) {
+            bones['Head'].rotation.y = restRot['Head'].y + Math.sin(breathPhase * 0.55) * 0.14 * (1 - moveBlend);
+        }
+        if (modelRoot) {
+            modelRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.04 * moveBlend;
+        }
     };
 
     return { group, beam: { visible: false }, update };
