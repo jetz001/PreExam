@@ -439,17 +439,19 @@ export function buildStairwellChamber() {
     behindWall.position.set(0, 2.4, FLOOR_LAYOUT.STAIR_START_Z + 2.8);
     group.add(behindWall);
 
-    const stairWallLen = totalDepth + 3.4;
+    // Stairwell enclosing walls (stop cleanly BEFORE landing front wing to prevent Z-fighting!)
+    const stairWallLen = totalDepth + 2.6;
     const stairLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.6, stairWallLen), wallMat);
-    stairLeftWall.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + stairWallLen / 2 - 0.2);
+    stairLeftWall.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + 0.22 + stairWallLen / 2);
     group.add(stairLeftWall);
 
     const stairRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.6, stairWallLen), wallMat);
-    stairRightWall.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + stairWallLen / 2 - 0.2);
+    stairRightWall.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + 0.22 + stairWallLen / 2);
     group.add(stairRightWall);
 
-    const stairCeiling = new THREE.Mesh(new THREE.BoxGeometry(stairWidth + 0.6, 0.4, stairWallLen + 1.5), wallMat);
-    stairCeiling.position.set(0, 6.2, FLOOR_LAYOUT.STAIR_END_Z + stairWallLen / 2);
+    // Sloped ceiling above stairs (inset slightly so it never overlaps walls)
+    const stairCeiling = new THREE.Mesh(new THREE.BoxGeometry(stairWidth + 0.1, 0.4, stairWallLen + 0.6), wallMat);
+    stairCeiling.position.set(0, 6.2, FLOOR_LAYOUT.STAIR_END_Z + 0.4 + stairWallLen / 2);
     stairCeiling.rotation.x = Math.atan2(FLOOR_LAYOUT.LANDING_Y, totalDepth);
     group.add(stairCeiling);
 
@@ -472,55 +474,59 @@ export function buildStairwellChamber() {
     const chamberH = 4.6;
     const ly = FLOOR_LAYOUT.LANDING_Y;
 
-    const landingFloor = new THREE.Mesh(new THREE.BoxGeometry(chamberW, 0.3, chamberD), floorMat);
+    // Inset floor & ceiling by 0.08 so they NEVER co-planar Z-fight with surrounding walls
+    const landingFloor = new THREE.Mesh(new THREE.BoxGeometry(chamberW - 0.08, 0.3, chamberD - 0.08), floorMat);
     landingFloor.position.set(0, ly - 0.15, -1.6);
     group.add(landingFloor);
 
-    const landingCeiling = new THREE.Mesh(new THREE.BoxGeometry(chamberW, 0.3, chamberD), wallMat);
+    const landingCeiling = new THREE.Mesh(new THREE.BoxGeometry(chamberW - 0.08, 0.3, chamberD - 0.08), wallMat);
     landingCeiling.position.set(0, ly + chamberH, -1.6);
     group.add(landingCeiling);
 
-    const leftLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH, chamberD), wallMat);
-    leftLandingWall.position.set(-chamberW / 2, ly + chamberH / 2, -1.6);
+    const leftLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH + 0.2, chamberD + 0.4), wallMat);
+    leftLandingWall.position.set(-chamberW / 2 - 0.16, ly + chamberH / 2, -1.6);
     group.add(leftLandingWall);
 
-    const rightLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH, chamberD), wallMat);
-    rightLandingWall.position.set(chamberW / 2, ly + chamberH / 2, -1.6);
+    const rightLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH + 0.2, chamberD + 0.4), wallMat);
+    rightLandingWall.position.set(chamberW / 2 + 0.16, ly + chamberH / 2, -1.6);
     group.add(rightLandingWall);
 
-    const wingW = (chamberW - stairWidth) / 2;
-    const frontLeftWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, chamberH, 0.4), wallMat);
-    frontLeftWing.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - wingW / 2, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
+    const wingW = (chamberW - stairWidth) / 2 - 0.04;
+    const frontLeftWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, chamberH + 0.1, 0.36), wallMat);
+    frontLeftWing.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - wingW / 2 - 0.02, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
     group.add(frontLeftWing);
 
-    const frontRightWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, chamberH, 0.4), wallMat);
-    frontRightWing.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + wingW / 2, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
+    const frontRightWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, chamberH + 0.1, 0.36), wallMat);
+    frontRightWing.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + wingW / 2 + 0.02, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
     group.add(frontRightWing);
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(chamberW, chamberH, 0.4), wallMat);
-    backWall.position.set(0, ly + chamberH / 2, -5.85);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(chamberW + 0.2, chamberH + 0.2, 0.4), wallMat);
+    backWall.position.set(0, ly + chamberH / 2, -5.92);
     group.add(backWall);
 
-    // ─── 3. QUESTION PAPER + HANGING CAGED HORROR BULBS ───
+    // ─── 3. QUESTION PAPER ON WOODEN BULLETIN BOARD (Cleanly mounted on left wall — zero floating!) ───
     const paperMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: 0x3a2e1f,
         emissiveIntensity: 0.45,
         roughness: 0.85,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
     });
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x2c1e14, roughness: 0.9 });
+    const boardMesh = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.15, 0.08), boardMat);
+    boardMesh.position.set(-4.15, ly + 1.9, FLOOR_LAYOUT.STAIR_END_Z - 0.22);
+    group.add(boardMesh);
+
     const paperMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), paperMat);
-    paperMesh.position.set(-3.8, ly + 1.9, FLOOR_LAYOUT.STAIR_END_Z - 0.25);
+    paperMesh.position.set(-4.15, ly + 1.9, FLOOR_LAYOUT.STAIR_END_Z - 0.28);
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    const paperMeshEntry = new THREE.Mesh(new THREE.PlaneGeometry(1.78, 1.78), paperMat);
-    paperMeshEntry.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 1.15, ly + 1.85, FLOOR_LAYOUT.STAIR_END_Z - 1.05);
-    paperMeshEntry.rotation.y = 0.52;
-    group.add(paperMeshEntry);
-
-    // Hanging caged horror bulb over the question paper (warm eerie tungsten)
+    // Hanging caged horror bulb over the question board (warm eerie tungsten)
     const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd28a, 5.2, 11.0);
-    paperBulbFixture.fixture.position.set(-2.6, ly + chamberH - 0.15, 1.25);
+    paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
     // Hanging caged flickering horror bulb over the stairwell
@@ -533,10 +539,16 @@ export function buildStairwellChamber() {
     landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.8);
     group.add(landingBulbFixture.fixture);
 
-    // Floor stencil decal on stair right wall
-    const stencilMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95 });
+    // Floor stencil decal on stair right wall (polygonOffset prevents any wall Z-fighting)
+    const stencilMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.95,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+    });
     const stencilMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.0), stencilMat);
-    stencilMesh.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.02, 2.45, 6.2);
+    stencilMesh.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.05, 2.45, 6.2);
     stencilMesh.rotation.y = -Math.PI / 2;
     group.add(stencilMesh);
 
