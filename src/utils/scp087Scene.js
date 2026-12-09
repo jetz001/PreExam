@@ -10,23 +10,23 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
  * - Rigged human survivor (.glb skeletal Idle/Walk/Run) re-textured in dark urban horror civilian attire (no military camo)
  */
 
-const WORKER_GLB_URLS = [
-    '/arcade/stairwell-404/workers/worker-1.glb',
-    '/arcade/stairwell-404/workers/worker-2.glb',
-    '/arcade/stairwell-404/workers/worker-3.glb',
-    '/arcade/stairwell-404/workers/worker-4.glb',
+const CHARACTER_GLB_URLS = [
+    '/arcade/stairwell-404/characters/joe.glb',
+    '/arcade/stairwell-404/characters/megan.glb',
+    '/arcade/stairwell-404/characters/remy.glb',
+    '/arcade/stairwell-404/characters/sophie.glb',
 ];
-const workerCache = new Map();
+const characterCache = new Map();
 
-function loadWorkerTemplate(index) {
-    const safeIdx = ((index % WORKER_GLB_URLS.length) + WORKER_GLB_URLS.length) % WORKER_GLB_URLS.length;
-    if (!workerCache.has(safeIdx)) {
+function loadCharacterTemplate(index) {
+    const safeIdx = ((index % CHARACTER_GLB_URLS.length) + CHARACTER_GLB_URLS.length) % CHARACTER_GLB_URLS.length;
+    if (!characterCache.has(safeIdx)) {
         const loader = new GLTFLoader();
-        workerCache.set(
+        characterCache.set(
             safeIdx,
             new Promise((resolve) => {
                 loader.load(
-                    WORKER_GLB_URLS[safeIdx],
+                    CHARACTER_GLB_URLS[safeIdx],
                     (gltf) => resolve(gltf),
                     undefined,
                     () => resolve(null)
@@ -34,7 +34,7 @@ function loadWorkerTemplate(index) {
             })
         );
     }
-    return workerCache.get(safeIdx);
+    return characterCache.get(safeIdx);
 }
 
 export const GHOST_GLB_URLS = [
@@ -1036,8 +1036,8 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
 }
 
 /**
- * Office Worker / Suit 3D rigged human survivor (.glb) with real skeletal bone
- * Idle breathing & Walk/Run stride animation (Suit Man, Suit Woman, Formal Woman, Worker).
+ * Photorealistic Mixamo Survivor (.glb: Joe, Megan, Remy, Sophie)
+ * with real merged skeletal Idle / Walk / Run AnimationMixer crossfades!
  */
 export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0, isMobile = false) {
     const group = new THREE.Group();
@@ -1050,8 +1050,8 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     group.add(placeholder);
 
     if (!isMobile) {
-        const rimLight = new THREE.PointLight(0xdbeafe, 1.2, 3.2, 1.4);
-        rimLight.position.set(0, 1.55, 0.45);
+        const rimLight = new THREE.PointLight(0xdbeafe, 1.4, 3.4, 1.4);
+        rimLight.position.set(0, 1.55, 0.5);
         group.add(rimLight);
     }
 
@@ -1077,40 +1077,52 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
     sprite.position.set(0, 2.08, 0);
     group.add(sprite);
 
-    const bones = {};
-    const restQuat = {};
-    const boneAxes = {};
-    let walkPhase = Math.random() * Math.PI * 2;
-    let breathPhase = Math.random() * Math.PI * 2;
-    let moveBlend = 0;
-    let lastX = null;
-    let lastZ = null;
-    let modelRoot = null;
-    const tmpQuat1 = new THREE.Quaternion();
-    const tmpQuat2 = new THREE.Quaternion();
+    const anim = {
+        mixer: null,
+        idleAction: null,
+        walkAction: null,
+        runAction: null,
+        currentState: 'idle',
+        lastX: null,
+        lastZ: null,
+    };
 
-    loadWorkerTemplate(avatarIndex).then((gltf) => {
+    loadCharacterTemplate(avatarIndex).then((gltf) => {
         if (!gltf || !gltf.scene) return;
         const model = SkeletonUtils.clone(gltf.scene);
         model.traverse((node) => {
             if (node.isMesh) {
                 node.frustumCulled = false;
-                if (isMobile && node.material && node.material.isMeshStandardMaterial) {
-                    const old = node.material;
-                    node.material = new THREE.MeshLambertMaterial({
-                        color: old.color ? old.color.clone() : new THREE.Color(0xffffff),
-                        map: old.map || null,
+                if (node.material) {
+                    const mats = Array.isArray(node.material) ? node.material : [node.material];
+                    mats.forEach((m) => {
+                        m.side = THREE.DoubleSide;
                     });
                 }
             }
-            if (node.isBone && node.name) {
-                const cleanKey = node.name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-                bones[cleanKey] = node;
-                restQuat[cleanKey] = node.quaternion.clone();
-            }
         });
 
-        // Normalize height to realistic ~1.76m office worker facing forward (-Z)
+        // Start Idle animation first so SkinnedMesh pose is evaluated before Box3 scaling!
+        if (gltf.animations && gltf.animations.length > 0) {
+            const mixer = new THREE.AnimationMixer(model);
+            const findClip = (kw) => gltf.animations.find((c) => c.name.toLowerCase().includes(kw));
+            const idleClip = findClip('idle') || gltf.animations[0];
+            const walkClip = findClip('walk') || idleClip;
+            const runClip = findClip('run') || walkClip;
+
+            const idleAction = mixer.clipAction(idleClip);
+            const walkAction = mixer.clipAction(walkClip);
+            const runAction = mixer.clipAction(runClip);
+            idleAction.play();
+            mixer.update(0.05);
+
+            anim.mixer = mixer;
+            anim.idleAction = idleAction;
+            anim.walkAction = walkAction;
+            anim.runAction = runAction;
+        }
+
+        // Normalize height cleanly to realistic ~1.76m facing forward (-Z)
         model.updateMatrixWorld(true);
         const rawBox = new THREE.Box3().setFromObject(model);
         const rawSize = new THREE.Vector3();
@@ -1126,86 +1138,31 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0
         model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
         model.updateMatrixWorld(true);
 
-        // Precompute character-space Right (X), Up (Y), Forward (Z) axes inside each bone's parent space!
-        // This guarantees arms lower straight down & legs swing cleanly forward regardless of Blender bone roll.
-        const modelInvQuat = new THREE.Quaternion();
-        model.getWorldQuaternion(modelInvQuat).invert();
-        Object.entries(bones).forEach(([key, bone]) => {
-            if (!bone.parent) return;
-            const parentWorldQ = new THREE.Quaternion();
-            bone.parent.getWorldQuaternion(parentWorldQ);
-            // Transform from model-local space -> parent-local space
-            const parentInModel = modelInvQuat.clone().multiply(parentWorldQ);
-            const invParent = parentInModel.clone().invert();
-            boneAxes[key] = {
-                right: new THREE.Vector3(1, 0, 0).applyQuaternion(invParent).normalize(),
-                up: new THREE.Vector3(0, 1, 0).applyQuaternion(invParent).normalize(),
-                fwd: new THREE.Vector3(0, 0, 1).applyQuaternion(invParent).normalize(),
-            };
-        });
-
         placeholder.visible = false;
         group.add(model);
-        modelRoot = model;
     });
 
-    const applyBoneRot = (key, rotRight, rotUp, rotFwd) => {
-        const b = bones[key];
-        const rq = restQuat[key];
-        const ax = boneAxes[key];
-        if (!b || !rq || !ax) return;
-        b.quaternion.copy(rq);
-        if (rotFwd) {
-            tmpQuat1.setFromAxisAngle(ax.fwd, rotFwd);
-            b.quaternion.premultiply(tmpQuat1);
-        }
-        if (rotRight) {
-            tmpQuat2.setFromAxisAngle(ax.right, rotRight);
-            b.quaternion.premultiply(tmpQuat2);
-        }
-        if (rotUp) {
-            tmpQuat1.setFromAxisAngle(ax.up, rotUp);
-            b.quaternion.premultiply(tmpQuat1);
-        }
+    const transitionTo = (nextState) => {
+        if (anim.currentState === nextState || !anim.mixer) return;
+        const map = { idle: anim.idleAction, walk: anim.walkAction, run: anim.runAction };
+        const fromAction = map[anim.currentState];
+        const toAction = map[nextState];
+        anim.currentState = nextState;
+        if (!toAction || fromAction === toAction) return;
+        toAction.reset().setEffectiveWeight(1).play();
+        if (fromAction) fromAction.crossFadeTo(toAction, 0.22, false);
     };
 
     const update = (dt, x, z) => {
-        let speed = 0;
-        if (lastX !== null && lastZ !== null && dt > 0.0001) {
-            speed = Math.hypot(x - lastX, z - lastZ) / dt;
+        if (anim.lastX !== null && anim.lastZ !== null && dt > 0.0001) {
+            const speed = Math.hypot(x - anim.lastX, z - anim.lastZ) / dt;
+            if (speed > 3.5) transitionTo('run');
+            else if (speed > 0.22) transitionTo('walk');
+            else transitionTo('idle');
         }
-        lastX = x;
-        lastZ = z;
-
-        const targetBlend = speed > 0.22 ? 1 : 0;
-        moveBlend = THREE.MathUtils.lerp(moveBlend, targetBlend, dt * 10);
-        breathPhase += dt * 2.2;
-        if (moveBlend > 0.02) {
-            walkPhase += dt * Math.min(12, 5.5 + speed * 1.4);
-        }
-
-        const stride = Math.sin(walkPhase) * 0.55 * moveBlend;
-        const oppStride = Math.sin(walkPhase + Math.PI) * 0.55 * moveBlend;
-
-        // Lower arms cleanly down from T-pose (rotate around character forward axis) + natural walk swing!
-        applyBoneRot('upperarml', oppStride * 0.65, 0, -1.25);
-        applyBoneRot('upperarmr', stride * 0.65, 0, 1.25);
-        applyBoneRot('lowerarml', -0.22 - Math.max(0, -oppStride) * 0.45, 0, 0);
-        applyBoneRot('lowerarmr', -0.22 - Math.max(0, -stride) * 0.45, 0, 0);
-
-        // Realistic leg stride + backward knee bend
-        applyBoneRot('upperlegl', stride, 0, 0);
-        applyBoneRot('upperlegr', oppStride, 0, 0);
-        applyBoneRot('lowerlegl', Math.max(0, -stride * 0.85), 0, 0);
-        applyBoneRot('lowerlegr', Math.max(0, -oppStride * 0.85), 0, 0);
-
-        // Idle chest breathing & subtle head look-around
-        applyBoneRot('chest', Math.sin(breathPhase) * 0.03 * (1 - moveBlend), 0, 0);
-        applyBoneRot('head', 0, Math.sin(breathPhase * 0.55) * 0.16 * (1 - moveBlend), 0);
-
-        if (modelRoot) {
-            modelRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.045 * moveBlend;
-        }
+        anim.lastX = x;
+        anim.lastZ = z;
+        if (anim.mixer) anim.mixer.update(dt);
     };
 
     return { group, beam: { visible: false }, update };
