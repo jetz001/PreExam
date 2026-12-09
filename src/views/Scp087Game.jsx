@@ -243,6 +243,9 @@ export default function Scp087Game({
     const [paperZoomOpen, setPaperZoomOpen] = useState(false);
     const [pointerLocked, setPointerLocked] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
+    const [touchControlsEnabled, setTouchControlsEnabled] = useState(false);
+    const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+    const [mobileSprint, setMobileSprint] = useState(false);
 
     // Current player state mirrored for HUD
     const [currentFloor, setCurrentFloor] = useState(1);
@@ -311,7 +314,9 @@ export default function Scp087Game({
 
     useEffect(() => {
         if (typeof window !== 'undefined') {
-            setIsMobile('ontouchstart' in window || navigator.maxTouchPoints > 0);
+            const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900;
+            setIsMobile(touchCapable);
+            setTouchControlsEnabled(touchCapable);
         }
     }, []);
 
@@ -970,24 +975,24 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0b0c10);
-        scene.fog = new THREE.FogExp2(0x0b0c10, 0.042);
+        scene.background = new THREE.Color(0x06070a);
+        scene.fog = new THREE.FogExp2(0x06070a, 0.056);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 60);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 55);
         camera.rotation.order = 'YXZ';
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(width, height);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.25;
+        renderer.toneMappingExposure = 1.15;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // Eerie yet clearly readable horror lighting
-        const hemi = new THREE.HemisphereLight(0x94a3b8, 0x262630, 1.15);
+        // Scary cinematic contrast lighting (moody shadows + bright hanging bulbs & flashlight)
+        const hemi = new THREE.HemisphereLight(0x64748b, 0x14151c, 0.65);
         scene.add(hemi);
-        const ambient = new THREE.AmbientLight(0x475569, 0.85);
+        const ambient = new THREE.AmbientLight(0x282d38, 0.55);
         scene.add(ambient);
 
         // Player-mounted bright flashlight (SpotLight + Target) + 3D handheld flashlight rig
@@ -1168,9 +1173,17 @@ export default function Scp087Game({
             // Update bots
             updateBots(dt);
 
-            // Flicker stairwell bulb for creepy horror mood (stays bright enough to see clearly)
+            // Flicker hanging stairwell bulb & sway center horror lamp for cinematic dread
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
-            chamber.stairBulb.intensity = flicker > 0.92 ? 1.8 : 4.6 + Math.sin(now * 0.004) * 0.4;
+            const isDim = flicker > 0.9;
+            chamber.stairBulb.intensity = isDim ? 0.8 : 3.8 + Math.sin(now * 0.004) * 0.35;
+            if (chamber.stairBulbMat) {
+                chamber.stairBulbMat.color.setHex(isDim ? 0x334155 : 0xe0f2fe);
+            }
+            if (chamber.landingBulbFixture) {
+                chamber.landingBulbFixture.rotation.z = Math.sin(now * 0.0014) * 0.055;
+                chamber.landingBulbFixture.rotation.x = Math.cos(now * 0.0011) * 0.03;
+            }
 
             // Drift horror dust motes slowly
             if (chamber.dustParticles) {
@@ -1386,26 +1399,34 @@ export default function Scp087Game({
         };
     }, []);
 
-    // Touch controls for mobile
+    // Touch controls for mobile (with smooth visual thumbstick knob)
     const handleJoyStart = (e) => {
         const t = e.changedTouches[0];
         if (!t) return;
+        audioRef.current?.init();
         joyRef.current = { active: true, dx: 0, dy: 0, startX: t.clientX, startY: t.clientY, touchId: t.identifier };
+        setJoyKnob({ x: 0, y: 0 });
     };
     const handleJoyMove = (e) => {
         if (!joyRef.current.active) return;
         for (const t of e.changedTouches) {
             if (t.identifier === joyRef.current.touchId) {
-                const maxR = 46;
-                const dx = Math.max(-maxR, Math.min(maxR, t.clientX - joyRef.current.startX)) / maxR;
-                const dy = Math.max(-maxR, Math.min(maxR, t.clientY - joyRef.current.startY)) / maxR;
-                joyRef.current.dx = dx;
-                joyRef.current.dy = dy;
+                const maxR = 44;
+                const rawDx = t.clientX - joyRef.current.startX;
+                const rawDy = t.clientY - joyRef.current.startY;
+                const dist = Math.hypot(rawDx, rawDy);
+                const scale = dist > maxR ? maxR / dist : 1;
+                const clampedX = rawDx * scale;
+                const clampedY = rawDy * scale;
+                joyRef.current.dx = clampedX / maxR;
+                joyRef.current.dy = clampedY / maxR;
+                setJoyKnob({ x: clampedX, y: clampedY });
             }
         }
     };
     const handleJoyEnd = () => {
         joyRef.current = { active: false, dx: 0, dy: 0, startX: 0, startY: 0, touchId: null };
+        setJoyKnob({ x: 0, y: 0 });
     };
 
     const handleLookStart = (e) => {
@@ -1545,7 +1566,7 @@ export default function Scp087Game({
     }
 
     return (
-        <div className="relative w-full h-screen bg-black overflow-hidden select-none font-sans">
+        <div className="relative w-full h-[100dvh] bg-black overflow-hidden select-none touch-none font-sans">
             {/* 3D WebGL Viewport */}
             <div ref={mountRef} className="w-full h-full" />
 
@@ -1677,20 +1698,33 @@ export default function Scp087Game({
                     </div>
 
                     {phase === 'playing' && (
-                        <button
-                            onClick={() => {
-                                flashlightRef.current = !flashlightRef.current;
-                                setFlashlightOn(flashlightRef.current);
-                            }}
-                            className={`p-2.5 rounded-xl border backdrop-blur-md transition ${
-                                flashlightOn
-                                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                                    : 'bg-black/75 border-zinc-700 text-zinc-500'
-                            }`}
-                            title="เปิด/ปิดไฟฉาย [F]"
-                        >
-                            <Flashlight className="w-4 h-4" />
-                        </button>
+                        <>
+                            <button
+                                onClick={() => setTouchControlsEnabled((v) => !v)}
+                                className={`px-2.5 py-2 rounded-xl border text-xs font-bold backdrop-blur-md transition ${
+                                    touchControlsEnabled
+                                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                                        : 'bg-black/75 border-zinc-700 text-zinc-400'
+                                }`}
+                                title="เปิด/ปิดปุ่มทัชสกรีนมือถือ"
+                            >
+                                {touchControlsEnabled ? '📱 ทัช' : '🖥️ PC'}
+                            </button>
+                            <button
+                                onClick={() => {
+                                    flashlightRef.current = !flashlightRef.current;
+                                    setFlashlightOn(flashlightRef.current);
+                                }}
+                                className={`p-2.5 rounded-xl border backdrop-blur-md transition ${
+                                    flashlightOn
+                                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                                        : 'bg-black/75 border-zinc-700 text-zinc-500'
+                                }`}
+                                title="เปิด/ปิดไฟฉาย [F]"
+                            >
+                                <Flashlight className="w-4 h-4" />
+                            </button>
+                        </>
                     )}
 
                     <button
@@ -1753,36 +1787,77 @@ export default function Scp087Game({
                         )}
                     </div>
 
-                    {/* Mobile Touch Controls */}
-                    {isMobile && (
+                    {/* Mobile / Touchscreen Controls */}
+                    {touchControlsEnabled && (
                         <>
                             {/* Right half touch look area */}
                             <div
-                                className="fixed top-20 right-0 bottom-28 w-1/2 z-20"
+                                className="fixed top-16 right-0 bottom-36 w-[55%] z-20 touch-none"
                                 onTouchStart={handleLookStart}
                                 onTouchMove={handleLookMove}
                                 onTouchEnd={handleLookEnd}
+                                onTouchCancel={handleLookEnd}
                             />
-                            {/* Left Virtual Joystick */}
+                            {/* Left Virtual Thumbstick with moving knob */}
                             <div
-                                className="fixed bottom-6 left-6 z-30 w-28 h-28 rounded-full bg-white/10 border border-white/25 backdrop-blur-sm flex items-center justify-center touch-none"
+                                className="fixed bottom-6 left-5 z-30 w-28 h-28 rounded-full bg-white/10 border-2 border-white/25 backdrop-blur-sm flex items-center justify-center touch-none shadow-2xl"
                                 onTouchStart={handleJoyStart}
                                 onTouchMove={handleJoyMove}
                                 onTouchEnd={handleJoyEnd}
+                                onTouchCancel={handleJoyEnd}
                             >
-                                <div className="w-11 h-11 rounded-full bg-white/35 border border-white/60" />
-                            </div>
-                            {/* Right Quick Action Button */}
-                            <div className="fixed bottom-8 right-6 z-30 flex flex-col gap-2">
-                                <button
-                                    onClick={() => {
-                                        audioRef.current?.playPaperRustle();
-                                        setPaperZoomOpen(true);
+                                <div
+                                    className="w-12 h-12 rounded-full bg-white/45 border-2 border-white/80 shadow-lg pointer-events-none"
+                                    style={{
+                                        transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
                                     }}
-                                    className="px-4 py-3 rounded-2xl bg-amber-600/90 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg"
-                                >
-                                    <FileText className="w-4 h-4" /> อ่านคำถาม
-                                </button>
+                                />
+                            </div>
+                            {/* Right Mobile Action Cluster */}
+                            <div className="fixed bottom-6 right-5 z-30 flex flex-col items-end gap-2.5 touch-none">
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onTouchStart={() => {
+                                            keysRef.current.shift = true;
+                                            setMobileSprint(true);
+                                        }}
+                                        onTouchEnd={() => {
+                                            keysRef.current.shift = false;
+                                            setMobileSprint(false);
+                                        }}
+                                        onTouchCancel={() => {
+                                            keysRef.current.shift = false;
+                                            setMobileSprint(false);
+                                        }}
+                                        className={`px-3.5 py-2.5 rounded-2xl border font-black text-xs shadow-lg active:scale-95 ${
+                                            mobileSprint
+                                                ? 'bg-amber-500 border-amber-200 text-slate-950'
+                                                : 'bg-zinc-900/85 border-zinc-600 text-zinc-100'
+                                        }`}
+                                    >
+                                        🏃 วิ่ง
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            audioRef.current?.playPaperRustle();
+                                            setPaperZoomOpen(true);
+                                        }}
+                                        className="px-3.5 py-2.5 rounded-2xl bg-amber-600/95 border border-amber-300/60 text-white font-black text-xs flex items-center gap-1.5 shadow-lg active:scale-95"
+                                    >
+                                        <FileText className="w-4 h-4" /> อ่านคำถาม
+                                    </button>
+                                </div>
+                                {hoveredDoor !== null && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openDoor(hoveredDoor)}
+                                        className="px-4 py-3 rounded-2xl bg-red-600 border-2 border-red-300 text-white font-black text-sm flex items-center gap-1.5 shadow-[0_0_20px_rgba(239,68,68,0.65)] active:scale-95"
+                                    >
+                                        <DoorOpen className="w-4 h-4" /> เปิดประตู {hoveredDoor + 1}
+                                    </button>
+                                )}
                             </div>
                         </>
                     )}
