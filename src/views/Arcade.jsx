@@ -75,8 +75,8 @@ const ARCADE_CATALOG = {
     'scp-087': {
         type: 'scp-087',
         gameId: 'scp-087-ascent',
-        title: 'SCP-087: บันไดมรณะขึ้นชั้น',
-        shortTitle: 'SCP-087',
+        title: 'STAIRWELL 404: บันไดมรณะขึ้นชั้น',
+        shortTitle: 'Stairwell 404',
         subtitle: 'หนีตาย 3D มุมมองบุคคลที่ 1 สุ่มข้อสอบ D1 & ประตูทางแยก',
         badgeText: 'HORROR ESCAPE',
         maxPlayers: 4,
@@ -885,7 +885,7 @@ export default function Arcade() {
                             <div className="flex items-center gap-1.5 bg-black/30 p-1 rounded-2xl border border-white/10 self-start sm:self-auto">
                                 {[
                                     { id: 'all', label: 'ทุกเกม' },
-                                    { id: 'scp-087', label: '👻 SCP-087' },
+                                    { id: 'scp-087', label: '👻 Stairwell 404' },
                                     { id: 'kart-rally', label: '🏎️ Kart GP' },
                                     { id: 'space-quiz', label: '🚀 Space Quiz' },
                                 ].map((tab) => (

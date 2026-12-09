@@ -147,6 +147,7 @@ function App() {
         <Route path="/exam/result/:id" element={<ExamResult />} />
         <Route path="/arcade" element={<Arcade />} />
         <Route path="/arcade/space-quiz" element={<SpaceQuizShooter />} />
+        <Route path="/arcade/stairwell-404" element={<Scp087Game />} />
         <Route path="/arcade/scp-087" element={<Scp087Game />} />
 
         {/* Gamified Profile / Dashboard */}

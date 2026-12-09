@@ -1400,8 +1400,8 @@ export default function Scp087Game({
                                 <Skull className="w-6 h-6 text-red-500" />
                             </div>
                             <div>
-                                <div className="text-xs font-mono tracking-widest text-red-400 uppercase">SCP-087 // FIRST-PERSON HORROR</div>
-                                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">SCP-087: บันไดมรณะขึ้นชั้น</h1>
+                                <div className="text-xs font-mono tracking-widest text-red-400 uppercase">STAIRWELL 404 // FIRST-PERSON HORROR</div>
+                                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">STAIRWELL 404: บันไดมรณะขึ้นชั้น</h1>
                             </div>
                         </div>
                         {onExit && (
@@ -1536,7 +1536,7 @@ export default function Scp087Game({
 
                     <div className="px-3.5 py-2 rounded-xl bg-black/75 border border-red-900/60 backdrop-blur-md">
                         <div className="text-[10px] font-mono tracking-widest text-red-400 uppercase">
-                            {phase === 'spectating' ? 'SPECTATOR CAM' : 'SCP-087 ASCENT'}
+                            {phase === 'spectating' ? 'SPECTATOR CAM' : 'STAIRWELL 404'}
                         </div>
                         <div className="text-sm font-black text-white flex items-center gap-2">
                             <span>
@@ -1700,7 +1700,7 @@ export default function Scp087Game({
                         </button>
 
                         <div className="text-xs font-mono font-bold text-red-900 tracking-widest uppercase">
-                            SCP-087 // กระดาษคำถามชั้นที่ {activeFloorData.floorNumber} จาก {totalFloors}
+                            STAIRWELL 404 // กระดาษคำถามชั้นที่ {activeFloorData.floorNumber} จาก {totalFloors}
                         </div>
                         <div className="text-xs font-bold text-stone-600 mt-0.5 mb-3">
                             หมวด: {activeFloorData.question.subject}
@@ -1823,7 +1823,7 @@ export default function Scp087Game({
                                     <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center mx-auto mb-3">
                                         <Trophy className="w-8 h-8 text-emerald-400" />
                                     </div>
-                                    <div className="text-xs font-mono tracking-widest text-emerald-400 uppercase">ESCAPED SCP-087</div>
+                                    <div className="text-xs font-mono tracking-widest text-emerald-400 uppercase">ESCAPED STAIRWELL 404</div>
                                     <h2 className="text-3xl font-black text-white mt-1">หนีรอดสำเร็จ!</h2>
                                     <p className="text-sm text-zinc-400 mt-1">
                                         คุณฝ่าครบทั้ง {totalFloors} ทางแยก ใช้เวลา {Math.round(playerRef.current.escapedTime || elapsedSec)} วินาที

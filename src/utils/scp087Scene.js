@@ -213,7 +213,7 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     // Header stamp
     ctx.fillStyle = '#7f1d1d';
     ctx.font = 'bold 38px "Sarabun", "Prompt", sans-serif';
-    ctx.fillText(`SCP-087 // ทางแยกที่ ${floorNum} จาก ${totalFloors}`, 68, 118);
+    ctx.fillText(`STAIRWELL 404 // ทางแยกที่ ${floorNum} จาก ${totalFloors}`, 68, 118);
 
     ctx.fillStyle = '#3f362c';
     ctx.font = 'bold 26px "Sarabun", "Prompt", sans-serif';
