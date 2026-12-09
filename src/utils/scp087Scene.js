@@ -51,102 +51,117 @@ export function createHorrorGhostController(scene) {
     scene.add(root);
 
     // Strobing corridor horror light (flashes ON/OFF to reveal the sprinting 3D ghost!)
-    const strobeLight = new THREE.PointLight(0xffffff, 0, 16, 1.35);
+    const strobeLight = new THREE.PointLight(0xffffff, 0, 18, 1.0);
     scene.add(strobeLight);
 
     // Eerie crimson fill light right on the ghost's face during flashes
-    const ghostFaceLight = new THREE.PointLight(0xef4444, 0, 6.5, 1.4);
+    const ghostFaceLight = new THREE.PointLight(0xff2222, 0, 9, 1.0);
     scene.add(ghostFaceLight);
 
+    // Map of index -> { wrapperGroup, mixer } for INSTANT zero-delay switching!
+    const readyGhosts = new Map();
     const state = {
-        activeModel: null,
-        mixer: null,
-        loadedIndex: -1,
-        has3DModel: false,
+        activeIndex: -1,
+        activeMixer: null,
     };
 
-    const prepareGhost = async (ghostIndex) => {
-        const res = await loadGhostModelByIndex(ghostIndex);
-        if (!res || !res.gltf?.scene) return false;
+    const buildNormalizedGhost = (gltf, index) => {
+        const wrapper = new THREE.Group();
+        const model = SkeletonUtils.clone(gltf.scene);
 
-        root.clear();
-        state.activeModel = null;
-        state.mixer = null;
-
-        const model = SkeletonUtils.clone(res.gltf.scene);
-        // Apply nightmare horror corruption: strip colorful/cute textures -> sickly corpse-pale & abyssal shadow!
-        const nightmareTints = [0xcfc9be, 0x9e9589, 0x261c1d, 0xb8b2a6, 0x4a2224];
-        const tint = nightmareTints[res.index % nightmareTints.length];
+        const nightmareTints = [0xd4cec3, 0xa89f93, 0x3b2c2e, 0xc2bcb0, 0x6b2f32];
+        const tint = nightmareTints[index % nightmareTints.length];
         model.traverse((node) => {
             if (node.isMesh) {
                 node.frustumCulled = false;
                 const oldMat = node.material;
-                const mat = new THREE.MeshStandardMaterial({
+                node.material = new THREE.MeshStandardMaterial({
                     map: oldMat?.map || null,
                     color: new THREE.Color(tint),
-                    roughness: 0.92,
+                    roughness: 0.85,
                     metalness: 0.08,
-                    emissive: new THREE.Color(0x160304),
-                    emissiveIntensity: 0.45,
+                    emissive: new THREE.Color(0x260608),
+                    emissiveIntensity: 0.65,
                 });
-                node.material = mat;
             }
         });
 
-        // Auto-normalize scale with uncanny elongated/twisted horror proportions!
+        // Auto-normalize scale with uncanny elongated/twisted horror proportions
         const box = new THREE.Box3().setFromObject(model);
         const size = new THREE.Vector3();
         box.getSize(size);
         const maxDim = Math.max(size.x, size.y, size.z, 0.01);
         const isUpright = size.y >= size.x * 0.6;
-        const targetHeight = isUpright ? 2.15 : 1.25;
+        const targetHeight = isUpright ? 2.1 : 1.35;
         const scale = targetHeight / maxDim;
-        // Slightly stretch vertically & pinch horizontally for gaunt, distorted nightmare silhouette
-        model.scale.set(scale * 0.84, scale * 1.14, scale * 0.92);
+        model.scale.set(scale * 0.86, scale * 1.12, scale * 0.92);
 
-        // Recompute box after scaling to ground feet cleanly at y = 0 and center X/Z
         const scaledBox = new THREE.Box3().setFromObject(model);
         const center = new THREE.Vector3();
         scaledBox.getCenter(center);
         model.position.set(-center.x, -scaledBox.min.y, -center.z);
 
-        // Add eerie glowing pinpoint hollow eyes so the ghost stares right through you in strobe light
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
-        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeMat);
-        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeMat);
-        const eyeY = isUpright ? 1.72 : 0.78;
-        eyeL.position.set(-0.08, eyeY, 0.24);
-        eyeR.position.set(0.08, eyeY, 0.24);
-        root.add(model, eyeL, eyeR);
-        state.activeModel = model;
-        state.loadedIndex = res.index;
-        state.has3DModel = true;
+        // Glowing pinpoint red eyes staring straight at the player
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeMat);
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeMat);
+        const eyeY = isUpright ? 1.68 : 0.82;
+        eyeL.position.set(-0.085, eyeY, 0.28);
+        eyeR.position.set(0.085, eyeY, 0.28);
+        wrapper.add(model, eyeL, eyeR);
 
-        if (res.gltf.animations && res.gltf.animations.length > 0) {
-            const mixer = new THREE.AnimationMixer(model);
+        let mixer = null;
+        if (gltf.animations && gltf.animations.length > 0) {
+            mixer = new THREE.AnimationMixer(model);
             const clip =
-                res.gltf.animations.find((c) => /run|crawl|attack|sprint|walk/i.test(c.name)) ||
-                res.gltf.animations[0];
+                gltf.animations.find((c) => /run|crawl|attack|sprint|walk/i.test(c.name)) ||
+                gltf.animations[0];
             const action = mixer.clipAction(clip);
-            action.setEffectiveTimeScale(1.65);
+            action.setEffectiveTimeScale(1.7);
             action.play();
-            state.mixer = mixer;
         }
-        return true;
+
+        wrapper.visible = false;
+        root.add(wrapper);
+        readyGhosts.set(index, { wrapper, mixer });
     };
 
-    // Preload a random initial ghost in the background so the first death is instant
-    const initialIdx = Math.floor(Math.random() * GHOST_GLB_URLS.length);
-    prepareGhost(initialIdx);
+    // Preload ALL 5 horror ghosts in background (smallest first: ghost-1, ghost-2, ghost-4, ghost-3, ghost-5)
+    [0, 1, 3, 2, 4].forEach((idx) => {
+        loadGhostModelByIndex(idx).then((res) => {
+            if (res && res.gltf?.scene && !readyGhosts.has(idx)) {
+                buildNormalizedGhost(res.gltf, idx);
+            }
+        });
+    });
+
+    // Synchronously activate a ready 3D ghost on Frame 1 (ZERO network wait!)
+    const activateRandomGhost = () => {
+        readyGhosts.forEach((entry) => {
+            entry.wrapper.visible = false;
+        });
+        const keys = Array.from(readyGhosts.keys());
+        if (keys.length === 0) {
+            state.activeIndex = -1;
+            state.activeMixer = null;
+            return false;
+        }
+        const chosenIdx = keys[Math.floor(Math.random() * keys.length)];
+        const entry = readyGhosts.get(chosenIdx);
+        entry.wrapper.visible = true;
+        state.activeIndex = chosenIdx;
+        state.activeMixer = entry.mixer;
+        return true;
+    };
 
     return {
         root,
         strobeLight,
         ghostFaceLight,
-        prepareGhost,
-        has3DModel: () => state.has3DModel,
+        activateRandomGhost,
+        has3DModel: () => state.activeIndex >= 0 && readyGhosts.has(state.activeIndex),
         updateMixer: (dt) => {
-            if (state.mixer) state.mixer.update(dt);
+            if (state.activeMixer) state.activeMixer.update(dt);
         },
         hide: () => {
             root.visible = false;
@@ -843,15 +858,15 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd699, 10.0, 12.0);
+    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd699, 6.5, 10.5);
     paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
-    const stairBulbFixture = createHangingBulbFixture(1.0, 0xe2e8f0, 0xcbd5e1, 12.0, 18.0);
+    const stairBulbFixture = createHangingBulbFixture(1.0, 0xe2e8f0, 0xcbd5e1, 6.5, 15.0);
     stairBulbFixture.fixture.position.set(0, 6.0, 6.6);
     group.add(stairBulbFixture.fixture);
 
-    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0xe2e8f0, 14.0, 22.0);
+    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0xcbd5e1, 7.5, 18.0);
     landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.6);
     group.add(landingBulbFixture.fixture);
 
