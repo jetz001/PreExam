@@ -937,10 +937,10 @@ export default function KartRallyGame({
             shells.push({ s: fromKart.s + 3, lane: fromKart.lane, speed: 125, life: 3.5, mesh });
         };
 
-        // 3D Quiz Gates State
+        // 3D Quiz Gates State (~15s lead & spacing at ~65 m/s avg speed)
         let activeGateGroup = null;
         let activeGateData = null; // { s, correctSide, q, leftText, rightText, resolved }
-        let nextQuizS = 380;
+        let nextQuizS = 980;
         let quizCursor = 0;
 
         const clearQuizGate = () => {
@@ -1273,10 +1273,10 @@ export default function KartRallyGame({
                     }
                 }
 
-                // Quiz Gate Spawning & Checking (every ~550m ~ 9-10s)
-                if (!activeGateData && player.s + 260 >= nextQuizS && nextQuizS < mapCfg.trackLength - 180) {
+                // Quiz Gate Spawning & Checking (~980m preview / 1020m spacing ~ 15s to read & think)
+                if (!activeGateData && player.s + 980 >= nextQuizS && nextQuizS < mapCfg.trackLength - 180) {
                     spawnQuizGate(nextQuizS);
-                    nextQuizS += 560;
+                    nextQuizS += 1020;
                 }
                 if (activeGateData && !activeGateData.resolved) {
                     if (player.s >= activeGateData.s) {
