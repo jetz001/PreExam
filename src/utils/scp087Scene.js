@@ -17,7 +17,6 @@ export const GHOST_GLB_URLS = [
     '/arcade/stairwell-404/ghosts/ghost-1.glb',
     '/arcade/stairwell-404/ghosts/ghost-2.glb',
     '/arcade/stairwell-404/ghosts/ghost-3.glb',
-    '/arcade/stairwell-404/ghosts/ghost-4.glb',
     '/arcade/stairwell-404/ghosts/ghost-5.glb',
 ];
 
@@ -126,8 +125,8 @@ export function createHorrorGhostController(scene) {
         readyGhosts.set(index, { wrapper, mixer });
     };
 
-    // Preload ALL 5 horror ghosts in background (smallest first: ghost-1, ghost-2, ghost-4, ghost-3, ghost-5)
-    [0, 1, 3, 2, 4].forEach((idx) => {
+    // Preload ALL 4 pure horror ghosts in background (smallest first)
+    [0, 1, 2, 3].forEach((idx) => {
         loadGhostModelByIndex(idx).then((res) => {
             if (res && res.gltf?.scene && !readyGhosts.has(idx)) {
                 buildNormalizedGhost(res.gltf, idx);
