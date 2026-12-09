@@ -564,43 +564,42 @@ export default function Arcade() {
                         </div>
 
                         <div className="p-5 overflow-y-auto space-y-5">
-                            {/* Step 1: Choose Game */}
+                            {/* Step 1: Choose Game (Scalable Dropdown + Selected Game Preview) */}
                             <div>
-                                <label className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
-                                    1. เลือกเกมที่จะสร้างห้อง
+                                <label
+                                    htmlFor="arcade-create-game-select"
+                                    className="block text-xs font-black uppercase tracking-wider text-amber-300 mb-2"
+                                >
+                                    1. เลือกเกมที่จะสร้างห้อง ({Object.keys(ARCADE_CATALOG).length} เกม)
                                 </label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    {Object.values(ARCADE_CATALOG).map((g) => {
-                                        const selected = createGameType === g.type;
-                                        return (
-                                            <button
-                                                key={g.type}
-                                                type="button"
-                                                onClick={() => handleSelectCreateGame(g.type)}
-                                                className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
-                                                    selected
-                                                        ? `bg-gradient-to-br ${g.headerGradient} border-white text-white shadow-lg scale-[1.01]`
-                                                        : 'bg-white/8 border-white/15 text-white/85 hover:bg-white/12'
-                                                }`}
-                                            >
-                                                <div className="flex items-center gap-2.5 mb-1">
-                                                    <span className="w-9 h-9 rounded-xl bg-black/25 flex items-center justify-center shrink-0">
-                                                        {g.type === 'kart-rally' ? (
-                                                            <Flag className="w-5 h-5 text-amber-200" />
-                                                        ) : (
-                                                            <Rocket className="w-5 h-5 text-cyan-200" />
-                                                        )}
-                                                    </span>
-                                                    <div className="min-w-0">
-                                                        <div className="font-black text-base leading-tight truncate">{g.title}</div>
-                                                        <div className="text-[11px] font-bold opacity-85">{g.badgeText}</div>
-                                                    </div>
-                                                </div>
-                                                <p className="text-xs opacity-90 line-clamp-2 mt-1">{g.subtitle}</p>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                                <select
+                                    id="arcade-create-game-select"
+                                    value={createGameType}
+                                    onChange={(e) => handleSelectCreateGame(e.target.value)}
+                                    className="w-full px-4 py-3.5 rounded-2xl bg-slate-950/90 border-2 border-indigo-400/50 focus:border-amber-400 text-white font-black text-sm sm:text-base outline-none cursor-pointer shadow-inner"
+                                >
+                                    {Object.values(ARCADE_CATALOG).map((g) => (
+                                        <option key={g.type} value={g.type} className="bg-slate-900 text-white">
+                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : '🚀 '}
+                                            {g.title} ({g.badgeText})
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {(() => {
+                                    const g = getGameMeta(createGameType);
+                                    return (
+                                        <div className={`mt-2.5 p-3.5 rounded-2xl border border-white/20 bg-gradient-to-r ${g.headerGradient} text-white shadow-lg`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="font-black text-sm sm:text-base truncate">{g.title}</div>
+                                                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-black/30 shrink-0">
+                                                    สูงสุด {g.maxPlayers} คน
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-white/90 mt-1">{g.subtitle}</p>
+                                        </div>
+                                    );
+                                })()}
                             </div>
 
                             {/* Step 2: Choose Map / Track */}
@@ -881,27 +880,22 @@ export default function Arcade() {
                                 </p>
                             </div>
 
-                            {/* Filter Pills */}
-                            <div className="flex items-center gap-1.5 bg-black/30 p-1 rounded-2xl border border-white/10 self-start sm:self-auto">
-                                {[
-                                    { id: 'all', label: 'ทุกเกม' },
-                                    { id: 'scp-087', label: '👻 Stairwell 404' },
-                                    { id: 'kart-rally', label: '🏎️ Kart GP' },
-                                    { id: 'space-quiz', label: '🚀 Space Quiz' },
-                                ].map((tab) => (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => setFilterGame(tab.id)}
-                                        className={`px-3.5 py-1.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
-                                            filterGame === tab.id
-                                                ? 'bg-amber-400 text-slate-950 shadow'
-                                                : 'text-white/75 hover:text-white'
-                                        }`}
-                                    >
-                                        {tab.label}
-                                    </button>
-                                ))}
+                            {/* Scalable Game Filter Dropdown */}
+                            <div className="flex items-center gap-2 self-start sm:self-auto">
+                                <select
+                                    aria-label="กรองห้องตามเกม"
+                                    value={filterGame}
+                                    onChange={(e) => setFilterGame(e.target.value)}
+                                    className="px-4 py-2 rounded-xl bg-slate-950/85 border border-white/20 hover:border-amber-400/70 text-white font-black text-xs sm:text-sm outline-none cursor-pointer shadow-md"
+                                >
+                                    <option value="all" className="bg-slate-900 text-white">🎮 ทุกเกม ({Object.keys(ARCADE_CATALOG).length} เกม)</option>
+                                    {Object.values(ARCADE_CATALOG).map((g) => (
+                                        <option key={g.type} value={g.type} className="bg-slate-900 text-white">
+                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : '🚀 '}
+                                            {g.shortTitle}
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
                         </div>
 

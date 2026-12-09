@@ -297,9 +297,112 @@ function SpaceHeroArt({ variant = 0 }) {
 }
 
 /* ─────────────────────────────────────────────
+   Atmospheric Horror Stairwell Cover for STAIRWELL 404
+───────────────────────────────────────────── */
+function Stairwell404HeroArt({ variant = 0 }) {
+    const floorLabels = ['FLOOR 01 / 10', 'FLOOR 12 / 20', 'FLOOR 27 / 30', 'REC ● SPECTATOR'];
+    const glowColors = [
+        'rgba(220, 38, 38, 0.32)',
+        'rgba(185, 28, 28, 0.42)',
+        'rgba(153, 27, 27, 0.48)',
+        'rgba(245, 158, 11, 0.25)',
+    ];
+    return (
+        <div className="relative w-full h-full overflow-hidden bg-[#050507]">
+            {/* Deep stairwell darkness & subtle crimson fog */}
+            <div
+                className="absolute inset-0"
+                style={{
+                    background: `radial-gradient(ellipse at 52% 38%, ${glowColors[variant % 4]}, #050507 68%)`,
+                }}
+            />
+
+            {/* Ascending concrete stair steps silhouette */}
+            <div className="absolute inset-x-[18%] bottom-0 top-[24%] flex flex-col justify-end items-center opacity-85">
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((step) => (
+                    <div
+                        key={step}
+                        className="border-t border-zinc-500/35 bg-gradient-to-b from-zinc-800/80 to-zinc-950/95"
+                        style={{
+                            width: `${42 + step * 8}%`,
+                            height: `${8 + step * 2.2}%`,
+                            boxShadow: '0 -4px 16px rgba(0,0,0,0.85)',
+                        }}
+                    />
+                ))}
+            </div>
+
+            {/* 4 Distant shadowy doors at top of landing */}
+            <div className="absolute top-[14%] left-1/2 -translate-x-1/2 flex items-end gap-3 sm:gap-5">
+                {[1, 2, 3, 4].map((n) => (
+                    <div
+                        key={n}
+                        className={`w-10 sm:w-14 h-20 sm:h-24 rounded-t-sm border bg-zinc-950/90 flex flex-col items-center pt-2 transition-all ${
+                            n === (variant % 4) + 1
+                                ? 'border-red-500/80 shadow-[0_0_24px_rgba(239,68,68,0.55)]'
+                                : 'border-zinc-700/50 opacity-75'
+                        }`}
+                    >
+                        <span className="text-[9px] sm:text-[10px] font-mono font-black text-red-400">
+                            ประตู {n}
+                        </span>
+                        <div className="mt-auto mb-3 w-1.5 h-1.5 rounded-full bg-zinc-500 self-end mr-1.5" />
+                    </div>
+                ))}
+            </div>
+
+            {/* Flashlight cone sweeping from bottom-center */}
+            <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                    background:
+                        'conic-gradient(from 335deg at 50% 105%, transparent 0deg, rgba(254,243,199,0.16) 24deg, rgba(254,243,199,0.06) 46deg, transparent 58deg)',
+                }}
+            />
+
+            {/* Creepy floor stencil & hollow eyes peeking in the dark */}
+            <div className="absolute top-4 left-5 font-mono text-xs sm:text-sm font-black tracking-[0.22em] text-red-500/90 drop-shadow-[0_0_10px_rgba(239,68,68,0.7)]">
+                {floorLabels[variant % 4]}
+            </div>
+            <div className="absolute top-[30%] right-[16%] flex items-center gap-3 opacity-80">
+                <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_12px_#fff]" />
+                <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_12px_#fff]" />
+            </div>
+
+            {/* Subtle VHS scanline overlay */}
+            <div
+                className="absolute inset-0 pointer-events-none opacity-25"
+                style={{
+                    backgroundImage:
+                        'repeating-linear-gradient(0deg, rgba(0,0,0,0.6) 0px, rgba(0,0,0,0.6) 1px, transparent 2px, transparent 4px)',
+                }}
+            />
+        </div>
+    );
+}
+
+/* ─────────────────────────────────────────────
    Steam Store Featured Banner (Pure Showcase, No Action Buttons)
 ───────────────────────────────────────────── */
 const FEATURED_GAMES = [
+    {
+        id: 'scp-087',
+        title: 'STAIRWELL 404: บันไดมรณะขึ้นชั้น',
+        logoTop: 'STAIRWELL 404',
+        logoMain: 'บันไดมรณะขึ้นชั้น',
+        ribbonText: 'NEW HORROR 3D',
+        ribbonColor: 'bg-red-700',
+        ratingLine: 'เกมสยองขวัญ 3D มุมมองบุคคลที่ 1 สุ่มข้อสอบ D1 & 4 ประตู (1–4 คน)',
+        trendTitle: 'เกมใหม่มาแรง!',
+        trendSub: '10/20/30 ทางแยก • ตายแล้วส่องกล้องเพื่อน • มีบอท',
+        priceBadge: 'เล่นฟรี',
+        thumbs: [
+            { label: '10 ทางแยก', grad: 'from-zinc-900 via-red-950 to-rose-900' },
+            { label: '20 ทางแยก', grad: 'from-stone-900 via-red-900 to-zinc-950' },
+            { label: '30 ทางแยกนรก', grad: 'from-black via-rose-950 to-red-800' },
+            { label: '1-4P Spectator', grad: 'from-zinc-900 via-amber-950 to-red-950' },
+        ],
+    },
     {
         id: 'kart-rally',
         title: 'PreExam Kart GP',
@@ -367,7 +470,9 @@ export default function SteamArcadeBanner() {
             <div className="relative flex flex-col lg:flex-row rounded-2xl overflow-hidden bg-[#121a24] border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
                 {/* Left 65%: Widescreen Hero Key Art + Steam Bottom Title Strip */}
                 <div className="relative w-full lg:w-[65%] h-56 sm:h-72 lg:h-[310px] bg-slate-950 overflow-hidden shrink-0">
-                    {game.id === 'kart-rally' ? (
+                    {game.id === 'scp-087' ? (
+                        <Stairwell404HeroArt variant={thumbHover} />
+                    ) : game.id === 'kart-rally' ? (
                         <Kart3DHeroArt variant={thumbHover} />
                     ) : (
                         <SpaceHeroArt variant={thumbHover} />
