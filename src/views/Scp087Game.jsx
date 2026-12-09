@@ -27,6 +27,7 @@ import { createRoomRealtimeClient } from '../services/roomRealtimeClient';
 import { Scp087Audio } from '../utils/scp087Audio';
 import {
     FLOOR_LAYOUT,
+    GHOST_GLB_URLS,
     getFloorElevationAt,
     getTunnelIndexAt,
     clampPlayerPosition,
@@ -35,6 +36,7 @@ import {
     createDoorPlaqueTexture,
     createFloorStencilTexture,
     createSurvivorAvatar,
+    createHorrorGhostController,
 } from '../utils/scp087Scene';
 
 export const SCP_MAPS = [
@@ -311,6 +313,8 @@ export default function Scp087Game({
     const startTimeRef = useRef(0);
     const scoreSubmittedRef = useRef(false);
     const jumpscareStartRef = useRef(0);
+    const jumpscareTunnelXRef = useRef(0);
+    const jumpscareAudioPlayedRef = useRef(false);
 
     useEffect(() => {
         if (typeof window !== 'undefined') {
@@ -564,9 +568,13 @@ export default function Scp087Game({
             p.status = 'dead';
             p.diedOnFloor = p.floor;
             jumpscareStartRef.current = performance.now();
+            jumpscareTunnelXRef.current = FLOOR_LAYOUT.DOOR_XS[doorIndex] ?? p.x;
+            jumpscareAudioPlayedRef.current = false;
             setPhase('jumpscare');
-            setJumpscareFlash(true);
-            audioRef.current?.playJumpscare();
+            // Pick one of the 5 3D horror ghost models randomly for this corridor rush!
+            const randomGhostIdx = Math.floor(Math.random() * GHOST_GLB_URLS.length);
+            sceneCtxRef.current?.ghostCtrl?.prepareGhost(randomGhostIdx);
+            audioRef.current?.playWhisper();
 
             const me = participantsRef.current.get(myIdRef.current);
             if (me) {
@@ -593,8 +601,10 @@ export default function Scp087Game({
             const timeNow = (performance.now() - startTimeRef.current) / 1000;
             submitScoreOnce(false, Math.max(0, p.floor - 1), timeNow);
 
+            // 2.65s cinematic strobe-light ghost rush -> impact death -> Spectator Mode!
             setTimeout(() => {
                 setJumpscareFlash(false);
+                sceneCtxRef.current?.ghostCtrl?.hide();
                 if (document.pointerLockElement) document.exitPointerLock?.();
                 const targetId = pickRandomSurvivor();
                 if (targetId) {
@@ -606,7 +616,7 @@ export default function Scp087Game({
                 } else {
                     setPhase('summary');
                 }
-            }, 2200);
+            }, 2650);
         }
     }, [applyFloorVisuals, broadcastRealtime, pickRandomSurvivor, submitScoreOnce, syncSurvivorsHud]);
 
@@ -1023,10 +1033,13 @@ export default function Scp087Game({
         const chamber = buildStairwellChamber({ isMobile: isTouchDevice });
         scene.add(chamber.group);
 
+        // 5-model 3D Horror Ghost Rush controller with strobing corridor light
+        const ghostCtrl = createHorrorGhostController(scene);
+
         // Remote/bot survivor 3D avatar pool
         const avatarMap = new Map();
 
-        sceneCtxRef.current = { scene, camera, renderer, flashlight, flashTarget, chamber, avatarMap };
+        sceneCtxRef.current = { scene, camera, renderer, flashlight, flashTarget, chamber, avatarMap, ghostCtrl };
         applyFloorVisuals(playerRef.current.floor);
 
         // Click on canvas to lock pointer or open hovered door
@@ -1294,6 +1307,7 @@ export default function Scp087Game({
                 const baseBeam = flashlightRef.current ? 6.2 : 0;
                 flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.92);
                 chamber.entityMesh.visible = false;
+                ghostCtrl.hide();
 
                 // Proximity checks for HUD prompts (door & wall paper)
                 hudTimer += dt;
@@ -1319,26 +1333,79 @@ export default function Scp087Game({
                     setHoveredDoor(nearDoorIdx);
                 }
             } else if (phaseRef.current === 'jumpscare') {
-                // Violent camera shake + SCP-087-1 entity lunging right into player's face!
+                // CINEMATIC STROBE-LIGHT CORRIDOR CHASE:
+                // 0.0s–0.3s: Pitch black dread
+                // 0.3s–1.95s: Violent strobe light flashing ON/OFF revealing 1 of 5 3D ghosts SPRINTING right at you!
+                // 1.95s–2.65s: Ghost slams into your face -> YOU DIED!
                 const elapsed = (now - jumpscareStartRef.current) / 1000;
                 const p = playerRef.current;
-                const shake = Math.max(0, 1 - elapsed * 0.35) * 0.22;
-                camera.position.set(
-                    p.x + (Math.random() - 0.5) * shake,
-                    p.y + (Math.random() - 0.5) * shake,
-                    p.z + (Math.random() - 0.5) * shake
-                );
-                camera.rotation.y = p.yaw + (Math.random() - 0.5) * 0.14;
-                camera.rotation.x = p.pitch + (Math.random() - 0.5) * 0.14;
+                const tunnelX = jumpscareTunnelXRef.current;
 
-                // Position SCP-087-1 entity directly in front of camera, rushing closer
-                const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-                const dist = Math.max(0.58, 2.4 - elapsed * 7.5);
-                chamber.entityMesh.visible = true;
-                chamber.entityMesh.position.copy(camera.position).addScaledVector(dir, dist);
-                chamber.entityMesh.lookAt(camera.position);
-                flashlight.intensity = Math.random() > 0.4 ? 9.5 : 0.4;
+                // Force camera to stare straight down the dark corridor toward the oncoming ghost
+                p.yaw = THREE.MathUtils.lerp(p.yaw, 0, dt * 10);
+                p.pitch = THREE.MathUtils.lerp(p.pitch, 0.02, dt * 10);
+                scene.fog.density = 0.045; // Clear fog during strobe flashes so you clearly see the 3D ghost running!
+
+                const rushProgress = Math.max(0, Math.min(1, (elapsed - 0.28) / 1.65));
+                const startZ = FLOOR_LAYOUT.TUNNEL_END_Z - 1.2;
+                const endZ = p.z - 0.85;
+                const ghostZ = THREE.MathUtils.lerp(startZ, endZ, rushProgress * rushProgress);
+
+                // Trigger loud jumpscare scream right as the first strobe reveals the sprinting ghost
+                if (elapsed >= 0.3 && !jumpscareAudioPlayedRef.current) {
+                    jumpscareAudioPlayedRef.current = true;
+                    audioRef.current?.playJumpscare();
+                }
+
+                // Trigger red YOU DIED flash right when the ghost reaches the player
+                if (elapsed >= 1.85) {
+                    setJumpscareFlash(true);
+                }
+
+                // Violent horror strobe pattern (flashes ON/OFF rapidly as ghost charges!)
+                const strobePulse = elapsed < 0.28
+                    ? false
+                    : (Math.sin(elapsed * 34) > -0.15 || elapsed > 1.85);
+
+                const shake = elapsed < 0.28 ? 0.01 : (0.04 + rushProgress * 0.2);
+                camera.position.set(
+                    THREE.MathUtils.lerp(p.x, tunnelX, 0.5) + (Math.random() - 0.5) * shake,
+                    p.y + (Math.random() - 0.5) * shake,
+                    p.z + (Math.random() - 0.5) * shake * 0.4
+                );
+                camera.rotation.y = p.yaw + (Math.random() - 0.5) * (0.03 + rushProgress * 0.14);
+                camera.rotation.x = p.pitch + (Math.random() - 0.5) * (0.03 + rushProgress * 0.12);
+                camera.rotation.z = (Math.random() - 0.5) * rushProgress * 0.16;
+
+                flashlight.intensity = strobePulse ? 16.0 : 0.0;
+
+                if (ghostCtrl.has3DModel()) {
+                    chamber.entityMesh.visible = false;
+                    ghostCtrl.root.visible = elapsed >= 0.28;
+                    ghostCtrl.root.position.set(
+                        tunnelX + Math.sin(elapsed * 22) * 0.06,
+                        FLOOR_LAYOUT.LANDING_Y + Math.abs(Math.sin(elapsed * 18)) * 0.08,
+                        ghostZ
+                    );
+                    // Face directly toward the player (+Z)
+                    ghostCtrl.root.rotation.y = 0;
+                    ghostCtrl.updateMixer(dt);
+
+                    ghostCtrl.strobeLight.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 2.4, Math.min(p.z - 0.5, ghostZ + 1.4));
+                    ghostCtrl.strobeLight.intensity = strobePulse ? 26.0 : 0.0;
+                    ghostCtrl.strobeLight.color.setHex(elapsed > 1.7 ? 0xff2222 : 0xf8fafc);
+
+                    ghostCtrl.ghostFaceLight.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 1.55, ghostZ + 1.1);
+                    ghostCtrl.ghostFaceLight.intensity = strobePulse ? 14.0 : 0.0;
+                } else {
+                    // Fallback 2D horror face if GLB still loading on slow mobile connection
+                    ghostCtrl.hide();
+                    chamber.entityMesh.visible = strobePulse;
+                    chamber.entityMesh.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 1.65, ghostZ);
+                    chamber.entityMesh.lookAt(camera.position);
+                }
             } else if (phaseRef.current === 'spectating') {
+                ghostCtrl.hide();
                 // LIVE FIRST-PERSON SPECTATOR CAMERA!
                 const target = participantsRef.current.get(spectateTargetRef.current);
                 if (target && target.status === 'alive') {

@@ -13,6 +13,129 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 const SURVIVOR_GLB_URL = '/arcade/stairwell-404/soldier.glb';
 let survivorPromise = null;
 
+export const GHOST_GLB_URLS = [
+    '/arcade/stairwell-404/ghosts/ghost-1.glb',
+    '/arcade/stairwell-404/ghosts/ghost-2.glb',
+    '/arcade/stairwell-404/ghosts/ghost-3.glb',
+    '/arcade/stairwell-404/ghosts/ghost-4.glb',
+    '/arcade/stairwell-404/ghosts/ghost-5.glb',
+];
+
+const ghostCache = new Map();
+
+export function loadGhostModelByIndex(index) {
+    const safeIdx = ((index % GHOST_GLB_URLS.length) + GHOST_GLB_URLS.length) % GHOST_GLB_URLS.length;
+    if (!ghostCache.has(safeIdx)) {
+        const loader = new GLTFLoader();
+        const promise = new Promise((resolve) => {
+            loader.load(
+                GHOST_GLB_URLS[safeIdx],
+                (gltf) => resolve({ gltf, index: safeIdx }),
+                undefined,
+                () => resolve(null)
+            );
+        });
+        ghostCache.set(safeIdx, promise);
+    }
+    return ghostCache.get(safeIdx);
+}
+
+/**
+ * Creates a reusable 3D Horror Ghost Rush controller that swaps between 5 distinct GLB ghosts,
+ * auto-normalizes bounding-box height to ~1.95m grounded on the floor, plays embedded animations,
+ * and drives a violent strobing corridor horror light as the ghost sprints toward the player.
+ */
+export function createHorrorGhostController(scene) {
+    const root = new THREE.Group();
+    root.visible = false;
+    scene.add(root);
+
+    // Strobing corridor horror light (flashes ON/OFF to reveal the sprinting 3D ghost!)
+    const strobeLight = new THREE.PointLight(0xffffff, 0, 16, 1.35);
+    scene.add(strobeLight);
+
+    // Eerie crimson fill light right on the ghost's face during flashes
+    const ghostFaceLight = new THREE.PointLight(0xef4444, 0, 6.5, 1.4);
+    scene.add(ghostFaceLight);
+
+    const state = {
+        activeModel: null,
+        mixer: null,
+        loadedIndex: -1,
+        has3DModel: false,
+    };
+
+    const prepareGhost = async (ghostIndex) => {
+        const res = await loadGhostModelByIndex(ghostIndex);
+        if (!res || !res.gltf?.scene) return false;
+
+        if (state.activeModel) {
+            root.remove(state.activeModel);
+            state.activeModel = null;
+        }
+        state.mixer = null;
+
+        const model = SkeletonUtils.clone(res.gltf.scene);
+        model.traverse((node) => {
+            if (node.isMesh) {
+                node.frustumCulled = false;
+            }
+        });
+
+        // Auto-normalize scale so every GLB stands ~1.9m tall with feet on y=0!
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+        const targetHeight = size.y >= size.x * 0.6 ? 1.92 : 1.15; // taller for upright ghosts, lower for crawlers
+        const scale = targetHeight / maxDim;
+        model.scale.setScalar(scale);
+
+        // Recompute box after scaling to ground feet cleanly at y = 0 and center X/Z
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+        model.position.set(-center.x, -scaledBox.min.y, -center.z);
+
+        root.add(model);
+        state.activeModel = model;
+        state.loadedIndex = res.index;
+        state.has3DModel = true;
+
+        if (res.gltf.animations && res.gltf.animations.length > 0) {
+            const mixer = new THREE.AnimationMixer(model);
+            const clip =
+                res.gltf.animations.find((c) => /run|crawl|attack|sprint|walk/i.test(c.name)) ||
+                res.gltf.animations[0];
+            const action = mixer.clipAction(clip);
+            action.setEffectiveTimeScale(1.65);
+            action.play();
+            state.mixer = mixer;
+        }
+        return true;
+    };
+
+    // Preload a random initial ghost in the background so the first death is instant
+    const initialIdx = Math.floor(Math.random() * GHOST_GLB_URLS.length);
+    prepareGhost(initialIdx);
+
+    return {
+        root,
+        strobeLight,
+        ghostFaceLight,
+        prepareGhost,
+        has3DModel: () => state.has3DModel,
+        updateMixer: (dt) => {
+            if (state.mixer) state.mixer.update(dt);
+        },
+        hide: () => {
+            root.visible = false;
+            strobeLight.intensity = 0;
+            ghostFaceLight.intensity = 0;
+        },
+    };
+}
+
 function loadSurvivorTemplate() {
     if (!survivorPromise) {
         const loader = new GLTFLoader();
