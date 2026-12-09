@@ -69,7 +69,7 @@ export function createHorrorGhostController(scene) {
         const wrapper = new THREE.Group();
         const model = SkeletonUtils.clone(gltf.scene);
 
-        const nightmareTints = [0xd4cec3, 0xa89f93, 0x3b2c2e, 0xc2bcb0, 0x6b2f32];
+        const nightmareTints = [0xd4cec3, 0xb8afa3, 0x8f7a7c, 0xc9c2b6, 0xa86468];
         const tint = nightmareTints[index % nightmareTints.length];
         model.traverse((node) => {
             if (node.isMesh) {
@@ -78,39 +78,16 @@ export function createHorrorGhostController(scene) {
                 node.material = new THREE.MeshStandardMaterial({
                     map: oldMat?.map || null,
                     color: new THREE.Color(tint),
-                    roughness: 0.82,
+                    roughness: 0.78,
                     metalness: 0.08,
-                    emissive: new THREE.Color(0x3a0c0e),
-                    emissiveIntensity: 0.85,
+                    emissive: new THREE.Color(0x280709),
+                    emissiveIntensity: 0.75,
                     side: THREE.DoubleSide,
                 });
             }
         });
 
-        // Auto-normalize scale with uncanny elongated/twisted horror proportions
-        const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const maxDim = Math.max(size.x, size.y, size.z, 0.01);
-        const isUpright = size.y >= size.x * 0.6;
-        const targetHeight = isUpright ? 2.1 : 1.35;
-        const scale = targetHeight / maxDim;
-        model.scale.set(scale * 0.86, scale * 1.12, scale * 0.92);
-
-        const scaledBox = new THREE.Box3().setFromObject(model);
-        const center = new THREE.Vector3();
-        scaledBox.getCenter(center);
-        model.position.set(-center.x, -scaledBox.min.y, -center.z);
-
-        // Glowing pinpoint red eyes staring straight at the player
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
-        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeMat);
-        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeMat);
-        const eyeY = isUpright ? 1.68 : 0.82;
-        eyeL.position.set(-0.085, eyeY, 0.28);
-        eyeR.position.set(0.085, eyeY, 0.28);
-        wrapper.add(model, eyeL, eyeR);
-
+        // Start animation FIRST so SkinnedMesh pose is evaluated before Box3 measurement
         let mixer = null;
         if (gltf.animations && gltf.animations.length > 0) {
             mixer = new THREE.AnimationMixer(model);
@@ -120,8 +97,30 @@ export function createHorrorGhostController(scene) {
             const action = mixer.clipAction(clip);
             action.setEffectiveTimeScale(1.7);
             action.play();
+            mixer.update(0.05);
         }
 
+        // CRITICAL: updateMatrixWorld(true) BEFORE & AFTER scaling so Box3 never uses stale 100x Mixamo coordinates!
+        model.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.01);
+        const isUpright = rawSize.y >= rawSize.x * 0.55;
+        const targetHeight = isUpright ? 2.15 : 1.45;
+        const scale = targetHeight / maxDim;
+
+        // Slightly stretch vertically & narrow horizontally for distorted horror silhouette
+        model.scale.set(scale * 0.88, scale * 1.12, scale * 0.92);
+        model.updateMatrixWorld(true);
+
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+        model.updateMatrixWorld(true);
+
+        wrapper.add(model);
         wrapper.visible = false;
         root.add(wrapper);
         readyGhosts.set(index, { wrapper, mixer });
