@@ -1378,7 +1378,7 @@ export default function Scp087Game({
                 camera.rotation.x = p.pitch + (Math.random() - 0.5) * (0.03 + rushProgress * 0.12);
                 camera.rotation.z = (Math.random() - 0.5) * rushProgress * 0.16;
 
-                flashlight.intensity = strobePulse ? 16.0 : 0.0;
+                flashlight.intensity = strobePulse ? 6.0 : 0.0;
 
                 if (ghostCtrl.has3DModel()) {
                     chamber.entityMesh.visible = false;
@@ -1398,11 +1398,11 @@ export default function Scp087Game({
                     ghostCtrl.updateMixer(dt);
 
                     ghostCtrl.strobeLight.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 2.2, Math.min(p.z - 0.3, ghostZ + 1.5));
-                    ghostCtrl.strobeLight.intensity = strobePulse ? 36.0 : 0.0;
-                    ghostCtrl.strobeLight.color.setHex(elapsed > 1.65 ? 0xff2222 : 0xffffff);
+                    ghostCtrl.strobeLight.intensity = strobePulse ? 11.0 : 0.0;
+                    ghostCtrl.strobeLight.color.setHex(elapsed > 1.65 ? 0x991b1b : 0xb8c4d4);
 
                     ghostCtrl.ghostFaceLight.position.set(tunnelX, FLOOR_LAYOUT.LANDING_Y + 1.55, ghostZ + 1.2);
-                    ghostCtrl.ghostFaceLight.intensity = strobePulse ? 22.0 : 0.0;
+                    ghostCtrl.ghostFaceLight.intensity = strobePulse ? 6.5 : 0.0;
                 } else {
                     // Fallback 2D horror face if GLB still loading on slow mobile connection
                     ghostCtrl.hide();
