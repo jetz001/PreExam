@@ -622,19 +622,38 @@ export default function Scp087Game({
         setSpectateTargetId(null);
         renderedFloorRef.current = -1;
 
-        // 1. Fetch real questions from D1
+        // 1. Fetch real randomized questions from Cloudflare D1 (res.data.rows + orderBy: 'random')
         let normalized = [];
         try {
             const res = await examService.getQuestions({
-                limit: Math.max(mapObj.floors + 20, 50),
-                random: true,
+                limit: Math.max(mapObj.floors * 5, 160),
+                orderBy: 'random',
+                _t: Date.now(),
             });
-            const rawList = Array.isArray(res) ? res : (res?.data || res?.questions || []);
+            const rawList = Array.isArray(res?.data?.rows)
+                ? res.data.rows
+                : Array.isArray(res?.rows)
+                    ? res.rows
+                    : Array.isArray(res?.data)
+                        ? res.data
+                        : Array.isArray(res?.questions)
+                            ? res.questions
+                            : Array.isArray(res)
+                                ? res
+                                : [];
+
+            const seen = new Set();
             normalized = rawList
                 .map((q, idx) => normalizeQuestion(q, idx))
-                .filter(Boolean);
+                .filter((q) => {
+                    if (!q) return false;
+                    const key = q.question_text.slice(0, 80);
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
         } catch (err) {
-            console.warn('SCP-087 D1 fetch fallback:', err);
+            console.warn('Stairwell 404 D1 fetch fallback:', err);
         }
 
         if (normalized.length < 4) {
