@@ -952,26 +952,28 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x020203);
-        scene.fog = new THREE.FogExp2(0x020203, 0.145);
+        scene.background = new THREE.Color(0x0b0c10);
+        scene.fog = new THREE.FogExp2(0x0b0c10, 0.042);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 45);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 60);
         camera.rotation.order = 'YXZ';
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(width, height);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 1.25;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // Minimal eerie ambient light
-        const ambient = new THREE.AmbientLight(0x18181f, 0.48);
+        // Eerie yet clearly readable horror lighting
+        const hemi = new THREE.HemisphereLight(0x94a3b8, 0x262630, 1.15);
+        scene.add(hemi);
+        const ambient = new THREE.AmbientLight(0x475569, 0.85);
         scene.add(ambient);
 
-        // Player-mounted flashlight (SpotLight + Target)
-        const flashlight = new THREE.SpotLight(0xfff5db, 5.2, 18.5, Math.PI / 5.4, 0.58, 1.35);
+        // Player-mounted bright flashlight (SpotLight + Target)
+        const flashlight = new THREE.SpotLight(0xfff6dd, 18.0, 34.0, Math.PI / 3.4, 0.55, 0.85);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
@@ -1040,24 +1042,24 @@ export default function Scp087Game({
                 if (!floorData) return;
 
                 if (bs.stage === 'climb') {
-                    // Walk up the stairs toward the question paper
-                    const targetX = 0;
-                    const targetZ = 1.6;
+                    // Walk up the stairs toward the left-side question board
+                    const targetX = -1.6;
+                    const targetZ = 1.35;
                     const dx = targetX - bot.x;
                     const dz = targetZ - bot.z;
                     const dist = Math.hypot(dx, dz);
-                    if (dist < 0.3) {
+                    if (dist < 0.35) {
                         bs.stage = 'read';
                         bs.timer = 2.2 + Math.random() * 2.8;
                     } else {
                         bot.x += (dx / dist) * bs.speed * dt;
                         bot.z += (dz / dist) * bs.speed * dt;
                         bot.yaw = Math.atan2(-dx, -dz);
-                        bot.pitch = 0.14;
+                        bot.pitch = 0.1;
                     }
                 } else if (bs.stage === 'read') {
-                    // Look at the paper taped on wall
-                    bot.yaw = THREE.MathUtils.lerp(bot.yaw, Math.sin(performance.now() * 0.0012) * 0.18, dt * 3);
+                    // Stand idle and read the paper taped on left wall
+                    bot.yaw = THREE.MathUtils.lerp(bot.yaw, 0.65 + Math.sin(performance.now() * 0.0012) * 0.12, dt * 3);
                     bot.pitch = THREE.MathUtils.lerp(bot.pitch, 0.05, dt * 3);
                     bs.timer -= dt;
                     if (bs.timer <= 0) {
@@ -1072,14 +1074,11 @@ export default function Scp087Game({
                     }
                 } else if (bs.stage === 'move_door') {
                     const doorX = FLOOR_LAYOUT.DOOR_XS[bs.targetDoor];
-                    const doorZ = FLOOR_LAYOUT.DOOR_Z + 1.0;
-                    // Route around central pillar if needed
-                    const waypointX = bot.z > -0.3 && Math.abs(bot.x) < 1.35 ? (doorX < 0 ? -1.8 : 1.8) : doorX;
-                    const waypointZ = bot.z > -0.3 && Math.abs(bot.x) < 1.35 ? -0.4 : doorZ;
-                    const dx = waypointX - bot.x;
-                    const dz = waypointZ - bot.z;
+                    const doorZ = FLOOR_LAYOUT.DOOR_Z + 1.05;
+                    const dx = doorX - bot.x;
+                    const dz = doorZ - bot.z;
                     const dist = Math.hypot(dx, dz);
-                    if (Math.hypot(doorX - bot.x, doorZ - bot.z) < 0.45) {
+                    if (dist < 0.45) {
                         // Bot opens door!
                         const isCorrect = bs.targetDoor === floorData.correctDoorIndex;
                         if (isCorrect) {
@@ -1144,9 +1143,9 @@ export default function Scp087Game({
             // Update bots
             updateBots(dt);
 
-            // Flicker stairwell bulb for creepy horror mood
+            // Flicker stairwell bulb for creepy horror mood (stays bright enough to see clearly)
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
-            chamber.stairBulb.intensity = flicker > 0.88 ? 0.15 : 1.05 + Math.sin(now * 0.004) * 0.18;
+            chamber.stairBulb.intensity = flicker > 0.92 ? 1.8 : 4.6 + Math.sin(now * 0.004) * 0.4;
 
             // Animate doors swinging open
             chamber.doors.forEach((d) => {
@@ -1211,7 +1210,7 @@ export default function Scp087Game({
                 }
 
                 // Flashlight follows camera
-                flashlight.intensity = flashlightRef.current ? 5.2 : 0;
+                flashlight.intensity = flashlightRef.current ? 18.0 : 0;
                 chamber.entityMesh.visible = false;
 
                 // Proximity checks for HUD prompts (door & wall paper)
@@ -1220,8 +1219,8 @@ export default function Scp087Game({
                     hudTimer = 0;
                     setElapsedSec(Math.floor((now - startTimeRef.current) / 1000));
 
-                    const paperDist = Math.hypot(p.x - 0, p.z - 0.9);
-                    setNearPaper(paperDist < 2.9);
+                    const paperDist = Math.hypot(p.x - (-2.8), p.z - 1.5);
+                    setNearPaper(paperDist < 3.6);
 
                     let nearDoorIdx = null;
                     if (p.z < -2.4) {
@@ -1268,7 +1267,7 @@ export default function Scp087Game({
                     camera.position.z = THREE.MathUtils.lerp(camera.position.z, target.z, dt * 10);
                     camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, target.yaw, dt * 10);
                     camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, target.pitch, dt * 10);
-                    flashlight.intensity = target.flashlightOn !== false ? 5.2 : 0;
+                    flashlight.intensity = target.flashlightOn !== false ? 18.0 : 0;
                     chamber.entityMesh.visible = false;
                 } else {
                     const nextId = pickRandomSurvivor();
@@ -1283,9 +1282,11 @@ export default function Scp087Game({
             flashTarget.position.copy(camera.position).addScaledVector(lookVec, 8);
             flashTarget.updateMatrixWorld();
 
-            // Render other alive survivors who are on the SAME floor (excluding whoever's POV we are in)
+            // Render other alive survivors who are on the SAME floor (with GLB idle/walk animations!)
             const hiddenPovId = phaseRef.current === 'spectating' ? spectateTargetRef.current : myIdRef.current;
+            let avIdx = 0;
             participantsRef.current.forEach((other) => {
+                const thisAvatarIndex = avIdx++;
                 if (other.id === hiddenPovId) {
                     const existingAv = avatarMap.get(other.id);
                     if (existingAv) existingAv.group.visible = false;
@@ -1293,7 +1294,7 @@ export default function Scp087Game({
                 }
                 let av = avatarMap.get(other.id);
                 if (!av) {
-                    av = createSurvivorAvatar(other.name, other.color);
+                    av = createSurvivorAvatar(other.name, other.color, thisAvatarIndex);
                     scene.add(av.group);
                     avatarMap.set(other.id, av);
                 }
@@ -1304,6 +1305,7 @@ export default function Scp087Game({
                     av.group.position.set(other.x, baseY, other.z);
                     av.group.rotation.y = other.yaw;
                     av.beam.visible = other.flashlightOn !== false;
+                    av.update(dt, other.x, other.z);
                 }
             });
 

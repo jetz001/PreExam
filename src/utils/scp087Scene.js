@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /**
  * Procedural 3D stairwell geometry, high-DPI Thai wall-paper textures,
- * 4-door junction chamber, SCP-087-1 entity, and survivor silhouettes.
+ * 4 brightly-identified junction doors, SCP-087-1 entity, and
+ * rigged GLB survivor characters with Idle & Walk animations.
  *
  * Coordinate system per floor (local space):
- *   Staircase starts at z = +10.5, y = 0.0 (bottom of flight)
- *   Climbs UP toward z = +2.5, y = 3.2 (top of flight / landing entry)
- *   Landing chamber spans x in [-6.8, +6.8], z in [-5.8, +2.8], y = 3.2
- *   Question Paper taped on central pillar/wall at (0, 5.1, -1.8) facing +Z (toward stairs)
- *   4 Doors arranged along the back wall z = -5.6 at x = [-4.5, -1.5, +1.5, +4.5]
+ *   Staircase starts at z = +10.2, y = 0.0 (bottom of flight)
+ *   Climbs UP toward z = +2.6, y = 3.2 (top of flight / landing entry)
+ *   Landing chamber spans x in [-6.4, +6.4], z in [-5.2, +2.6], y = 3.2
+ *   Question Paper mounted on angled left-front board at (-3.4, 4.95, 1.35) so it NEVER blocks the 4 doors!
+ *   4 Doors arranged along the back wall z = -5.55 at x = [-4.5, -1.5, +1.5, +4.5]
  */
 
 export const FLOOR_LAYOUT = {
@@ -21,12 +23,21 @@ export const FLOOR_LAYOUT = {
     LANDING_MAX_X: 6.4,
     LANDING_MIN_Z: -5.2,
     LANDING_MAX_Z: 2.6,
-    STAIR_HALF_WIDTH: 1.85,
+    STAIR_HALF_WIDTH: 1.9,
     PLAYER_EYE_HEIGHT: 1.65,
     DOOR_Z: -5.55,
     DOOR_XS: [-4.5, -1.5, 1.5, 4.5],
-    PAPER_POS: new THREE.Vector3(0, 4.95, 0.2),
+    PAPER_POS: new THREE.Vector3(-3.35, 4.95, 1.25),
 };
+
+const DRIVER_GLBS = [
+    '/arcade/kart-gp/models/drivers/driver-hero.glb',
+    '/arcade/kart-gp/models/drivers/driver-milo.glb',
+    '/arcade/kart-gp/models/drivers/driver-luna.glb',
+    '/arcade/kart-gp/models/drivers/driver-bruno.glb',
+];
+
+const sharedGltfLoader = new GLTFLoader();
 
 export function getFloorElevationAt(x, z) {
     if (z <= FLOOR_LAYOUT.STAIR_END_Z) {
@@ -40,29 +51,13 @@ export function getFloorElevationAt(x, z) {
 }
 
 export function clampPlayerPosition(x, z) {
-    // On staircase corridor
     if (z > FLOOR_LAYOUT.STAIR_END_Z) {
         const clampedX = Math.max(-FLOOR_LAYOUT.STAIR_HALF_WIDTH + 0.35, Math.min(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.35, x));
         const clampedZ = Math.min(FLOOR_LAYOUT.STAIR_START_Z - 0.25, z);
         return { x: clampedX, z: clampedZ };
     }
-    // On landing chamber
-    let clampedX = Math.max(FLOOR_LAYOUT.LANDING_MIN_X + 0.45, Math.min(FLOOR_LAYOUT.LANDING_MAX_X - 0.45, x));
-    let clampedZ = Math.max(FLOOR_LAYOUT.LANDING_MIN_Z + 0.55, z);
-
-    // Avoid walking through central question wall pillar (x in [-1.15, 1.15], z in [-0.15, 0.55])
-    if (clampedX > -1.2 && clampedX < 1.2 && clampedZ > -0.25 && clampedZ < 0.65) {
-        const dxLeft = Math.abs(clampedX - -1.2);
-        const dxRight = Math.abs(1.2 - clampedX);
-        const dzFront = Math.abs(0.65 - clampedZ);
-        const dzBack = Math.abs(clampedZ - -0.25);
-        const minPen = Math.min(dxLeft, dxRight, dzFront, dzBack);
-        if (minPen === dzFront) clampedZ = 0.65;
-        else if (minPen === dzBack) clampedZ = -0.25;
-        else if (minPen === dxLeft) clampedX = -1.2;
-        else clampedX = 1.2;
-    }
-
+    const clampedX = Math.max(FLOOR_LAYOUT.LANDING_MIN_X + 0.45, Math.min(FLOOR_LAYOUT.LANDING_MAX_X - 0.45, x));
+    const clampedZ = Math.max(FLOOR_LAYOUT.LANDING_MIN_Z + 0.55, z);
     return { x: clampedX, z: clampedZ };
 }
 
@@ -72,45 +67,36 @@ function createConcreteTexture() {
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#242528';
+    // Visible weathered concrete grey (readable under dim horror lights)
+    ctx.fillStyle = '#4e525c';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Grime & noise
-    for (let i = 0; i < 6500; i++) {
+    // Concrete grain
+    for (let i = 0; i < 6000; i++) {
         const x = Math.random() * 512;
         const y = Math.random() * 512;
-        const v = 22 + Math.floor(Math.random() * 34);
-        ctx.fillStyle = `rgb(${v},${v},${v + 2})`;
+        const v = 58 + Math.floor(Math.random() * 44);
+        ctx.fillStyle = `rgb(${v},${v + 1},${v + 4})`;
         ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
 
     // Damp vertical streaks
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 20; i++) {
         const x = Math.random() * 512;
-        const w = 6 + Math.random() * 24;
+        const w = 6 + Math.random() * 22;
         const grad = ctx.createLinearGradient(0, 0, 0, 512);
-        grad.addColorStop(0, 'rgba(8, 10, 12, 0.45)');
-        grad.addColorStop(0.5, 'rgba(12, 12, 10, 0.15)');
-        grad.addColorStop(1, 'rgba(5, 5, 5, 0.5)');
+        grad.addColorStop(0, 'rgba(18, 20, 26, 0.38)');
+        grad.addColorStop(0.5, 'rgba(24, 24, 28, 0.14)');
+        grad.addColorStop(1, 'rgba(12, 14, 18, 0.42)');
         ctx.fillStyle = grad;
         ctx.fillRect(x, 0, w, 512);
     }
 
-    // Cracks
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1.5;
-    for (let c = 0; c < 6; c++) {
-        ctx.beginPath();
-        let cx = Math.random() * 512;
-        let cy = Math.random() * 512;
-        ctx.moveTo(cx, cy);
-        for (let s = 0; s < 7; s++) {
-            cx += (Math.random() - 0.5) * 40;
-            cy += Math.random() * 35;
-            ctx.lineTo(cx, cy);
-        }
-        ctx.stroke();
-    }
+    // Subtle concrete seams
+    ctx.strokeStyle = 'rgba(15, 17, 22, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, 512, 256);
+    ctx.strokeRect(0, 256, 512, 256);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
@@ -120,31 +106,46 @@ function createConcreteTexture() {
     return tex;
 }
 
-function createRustyMetalTexture() {
+function createDoorLeafTexture(doorNumber) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#2c2927';
+    // Industrial steel door with visible panels
+    ctx.fillStyle = '#3f3d3b';
     ctx.fillRect(0, 0, 256, 512);
 
-    // Rust patches
-    for (let i = 0; i < 180; i++) {
+    // Rust & grime patches
+    for (let i = 0; i < 120; i++) {
         const x = Math.random() * 256;
         const y = Math.random() * 512;
-        const r = 6 + Math.random() * 26;
-        ctx.fillStyle = `rgba(${75 + Math.floor(Math.random() * 35)}, ${34 + Math.floor(Math.random() * 18)}, 18, ${0.08 + Math.random() * 0.16})`;
+        const r = 6 + Math.random() * 22;
+        ctx.fillStyle = `rgba(${105 + Math.floor(Math.random() * 35)}, ${46 + Math.floor(Math.random() * 18)}, 24, ${0.12 + Math.random() * 0.16})`;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    // Steel panel borders
-    ctx.strokeStyle = '#151414';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(14, 18, 228, 220);
-    ctx.strokeRect(14, 260, 228, 234);
+    // Recessed door panels
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(18, 22, 220, 210);
+    ctx.strokeRect(18, 266, 220, 224);
+
+    // Hazard stripe near bottom
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(18, 444, 220, 16);
+
+    // Big bold stencil door number right on the door!
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 120px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(doorNumber), 128, 175);
+
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = 'bold 28px "Sarabun", sans-serif';
+    ctx.fillText(`ประตู ${doorNumber}`, 128, 220);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -178,40 +179,33 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     const ctx = canvas.getContext('2d');
 
     // Aged, stained paper background
-    ctx.fillStyle = '#dfd6be';
+    ctx.fillStyle = '#ece3cc';
     ctx.fillRect(0, 0, 1024, 1024);
 
-    // Creepy grime vignette & stains
-    const vig = ctx.createRadialGradient(512, 512, 260, 512, 512, 680);
-    vig.addColorStop(0, 'rgba(223, 214, 190, 0)');
-    vig.addColorStop(1, 'rgba(65, 50, 32, 0.58)');
+    // Creepy grime vignette
+    const vig = ctx.createRadialGradient(512, 512, 280, 512, 512, 690);
+    vig.addColorStop(0, 'rgba(236, 227, 204, 0)');
+    vig.addColorStop(1, 'rgba(72, 56, 36, 0.45)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, 1024, 1024);
 
-    // Subtle blood/rust smudge in corner
-    const smudge = ctx.createRadialGradient(910, 910, 10, 910, 910, 130);
-    smudge.addColorStop(0, 'rgba(110, 14, 14, 0.35)');
-    smudge.addColorStop(1, 'rgba(110, 14, 14, 0)');
-    ctx.fillStyle = smudge;
-    ctx.fillRect(760, 760, 264, 264);
-
     // Masking tape strips at top corners
     ctx.save();
-    ctx.fillStyle = 'rgba(205, 190, 145, 0.85)';
+    ctx.fillStyle = 'rgba(205, 190, 145, 0.9)';
     ctx.translate(105, 42);
     ctx.rotate(-0.22);
     ctx.fillRect(-90, -24, 180, 48);
     ctx.restore();
 
     ctx.save();
-    ctx.fillStyle = 'rgba(205, 190, 145, 0.85)';
+    ctx.fillStyle = 'rgba(205, 190, 145, 0.9)';
     ctx.translate(919, 42);
     ctx.rotate(0.22);
     ctx.fillRect(-90, -24, 180, 48);
     ctx.restore();
 
     // Header stamp
-    ctx.fillStyle = '#7f1d1d';
+    ctx.fillStyle = '#991b1b';
     ctx.font = 'bold 38px "Sarabun", "Prompt", sans-serif';
     ctx.fillText(`STAIRWELL 404 // ทางแยกที่ ${floorNum} จาก ${totalFloors}`, 68, 118);
 
@@ -227,7 +221,7 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     ctx.stroke();
 
     // Question body
-    ctx.fillStyle = '#181411';
+    ctx.fillStyle = '#111111';
     ctx.font = 'bold 34px "Sarabun", "Prompt", sans-serif';
     const qLines = wrapThaiText(ctx, question?.question_text || 'กำลังโหลดคำถาม...', 880).slice(0, 7);
     let y = 240;
@@ -246,12 +240,12 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     ctx.stroke();
     y += 48;
 
-    // 4 Door mappings (already randomized!)
+    // 4 Door mappings (randomized per floor)
     ctx.font = 'bold 30px "Sarabun", "Prompt", sans-serif';
     doorChoices.forEach((choice, idx) => {
-        ctx.fillStyle = '#7f1d1d';
+        ctx.fillStyle = '#991b1b';
         ctx.fillText(`ประตู ${idx + 1}:`, 68, y);
-        ctx.fillStyle = '#1c1917';
+        ctx.fillStyle = '#18181b';
         const cLines = wrapThaiText(ctx, choice.text, 730).slice(0, 2);
         cLines.forEach((cl, li) => {
             ctx.fillText(cl, 210, y + li * 36);
@@ -260,7 +254,7 @@ export function createQuestionPaperTexture(floorNum, totalFloors, question, door
     });
 
     // Footer hint
-    ctx.fillStyle = '#7f1d1d';
+    ctx.fillStyle = '#991b1b';
     ctx.font = 'bold 26px "Sarabun", "Prompt", sans-serif';
     ctx.fillText('⚠ เลือกผิด = ตายทันที  |  กด [E] เพื่อซูมอ่านกระดาษ', 68, 972);
 
@@ -276,23 +270,28 @@ export function createDoorPlaqueTexture(doorNumber, choiceText) {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#18181b';
+    // High-contrast glowing EXIT-style sign
+    ctx.fillStyle = '#180c0e';
     ctx.fillRect(0, 0, 512, 256);
 
-    ctx.strokeStyle = '#7f1d1d';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(10, 10, 492, 236);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 496, 240);
 
-    ctx.fillStyle = '#ef4444';
-    ctx.font = 'bold 46px "Sarabun", "Prompt", sans-serif';
+    // Top bright red header bar
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(12, 12, 488, 66);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Sarabun", "Prompt", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`ประตู ${doorNumber}`, 256, 66);
+    ctx.fillText(`ประตู ${doorNumber}`, 256, 59);
 
-    ctx.fillStyle = '#f4f4f5';
+    ctx.fillStyle = '#fef3c7';
     ctx.font = 'bold 30px "Sarabun", "Prompt", sans-serif';
-    const lines = wrapThaiText(ctx, choiceText, 440).slice(0, 3);
+    const lines = wrapThaiText(ctx, choiceText, 450).slice(0, 3);
     lines.forEach((line, i) => {
-        ctx.fillText(line, 256, 122 + i * 40);
+        ctx.fillText(line, 256, 124 + i * 40);
     });
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -307,12 +306,12 @@ export function createFloorStencilTexture(floorNum, totalFloors) {
     const ctx = canvas.getContext('2d');
 
     ctx.clearRect(0, 0, 512, 256);
-    ctx.fillStyle = 'rgba(185, 28, 28, 0.78)';
-    ctx.font = 'bold 74px monospace';
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
+    ctx.font = 'bold 76px monospace';
     ctx.textAlign = 'center';
     ctx.fillText(`FLOOR ${String(floorNum).padStart(2, '0')}`, 256, 118);
 
-    ctx.fillStyle = 'rgba(212, 212, 216, 0.55)';
+    ctx.fillStyle = 'rgba(244, 244, 245, 0.85)';
     ctx.font = 'bold 34px monospace';
     ctx.fillText(`TARGET: ${totalFloors}  ▲ ASCEND`, 256, 178);
 
@@ -329,11 +328,10 @@ export function createScpEntityTexture() {
 
     ctx.clearRect(0, 0, 512, 512);
 
-    // Pale, gaunt floating face (SCP-087-1 inspired)
     const grad = ctx.createRadialGradient(256, 250, 30, 256, 260, 210);
-    grad.addColorStop(0, '#e5e5e5');
-    grad.addColorStop(0.55, '#a3a3a3');
-    grad.addColorStop(0.85, '#262626');
+    grad.addColorStop(0, '#f4f4f5');
+    grad.addColorStop(0.55, '#a1a1aa');
+    grad.addColorStop(0.85, '#27272a');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.fillStyle = grad;
@@ -341,7 +339,6 @@ export function createScpEntityTexture() {
     ctx.ellipse(256, 256, 175, 225, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hollow black eyes with pinpoint pale glow
     ctx.fillStyle = '#050505';
     ctx.beginPath();
     ctx.ellipse(185, 210, 40, 56, -0.1, 0, Math.PI * 2);
@@ -352,18 +349,16 @@ export function createScpEntityTexture() {
 
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(185, 210, 5, 0, Math.PI * 2);
-    ctx.arc(327, 210, 5, 0, Math.PI * 2);
+    ctx.arc(185, 210, 6, 0, Math.PI * 2);
+    ctx.arc(327, 210, 6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Uncanny wide open mouth
     ctx.fillStyle = '#050505';
     ctx.beginPath();
     ctx.ellipse(256, 365, 68, 82, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Jagged faint teeth
-    ctx.fillStyle = '#d4d4d8';
+    ctx.fillStyle = '#e4e4e7';
     for (let i = -3; i <= 3; i++) {
         ctx.fillRect(252 + i * 16, 292, 8, 22);
         ctx.fillRect(252 + i * 16, 418, 8, 20);
@@ -377,23 +372,22 @@ export function createScpEntityTexture() {
 export function buildStairwellChamber() {
     const group = new THREE.Group();
     const concreteTex = createConcreteTexture();
-    const rustyTex = createRustyMetalTexture();
 
     const wallMat = new THREE.MeshStandardMaterial({
         map: concreteTex,
-        roughness: 0.92,
+        roughness: 0.88,
         metalness: 0.06,
     });
     const floorMat = new THREE.MeshStandardMaterial({
         map: concreteTex,
-        color: 0x77777b,
-        roughness: 0.95,
+        color: 0x9ca3af,
+        roughness: 0.92,
         metalness: 0.05,
     });
     const railMat = new THREE.MeshStandardMaterial({
-        color: 0x262626,
-        roughness: 0.65,
-        metalness: 0.75,
+        color: 0x3f3f46,
+        roughness: 0.55,
+        metalness: 0.72,
     });
 
     // ─── 1. ASCENDING STAIRCASE (z: +10.2 -> +2.6, y: 0 -> 3.2) ───
@@ -402,27 +396,31 @@ export function buildStairwellChamber() {
     const stepDepth = totalDepth / steps;
     const stepRise = FLOOR_LAYOUT.LANDING_Y / steps;
     const stairWidth = FLOOR_LAYOUT.STAIR_HALF_WIDTH * 2;
+    const stepEdgeMat = new THREE.MeshBasicMaterial({ color: 0xb45309 });
 
     for (let i = 0; i < steps; i++) {
         const y = (i + 0.5) * stepRise;
         const z = FLOOR_LAYOUT.STAIR_START_Z - (i + 0.5) * stepDepth;
-        const stepGeo = new THREE.BoxGeometry(stairWidth, stepRise, stepDepth + 0.06);
-        const stepMesh = new THREE.Mesh(stepGeo, floorMat);
+        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(stairWidth, stepRise, stepDepth + 0.06), floorMat);
         stepMesh.position.set(0, y, z);
         group.add(stepMesh);
+
+        // Subtle warning nosing strip so stairs are clearly visible in the dark
+        const nosing = new THREE.Mesh(new THREE.BoxGeometry(stairWidth - 0.2, 0.025, 0.05), stepEdgeMat);
+        nosing.position.set(0, y + stepRise / 2 + 0.005, z + stepDepth / 2);
+        group.add(nosing);
     }
 
-    // Bottom entry pad
+    // Bottom entry pad & back wall
     const bottomPad = new THREE.Mesh(new THREE.BoxGeometry(stairWidth + 0.4, 0.3, 3.2), floorMat);
     bottomPad.position.set(0, -0.15, FLOOR_LAYOUT.STAIR_START_Z + 1.4);
     group.add(bottomPad);
 
-    // Back wall behind spawn
     const behindWall = new THREE.Mesh(new THREE.BoxGeometry(stairWidth + 0.6, 5.2, 0.4), wallMat);
     behindWall.position.set(0, 2.4, FLOOR_LAYOUT.STAIR_START_Z + 2.8);
     group.add(behindWall);
 
-    // Stairwell left & right enclosing walls
+    // Stairwell enclosing walls
     const stairWallLen = totalDepth + 3.4;
     const stairLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.6, stairWallLen), wallMat);
     stairLeftWall.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.2, 4.1, FLOOR_LAYOUT.STAIR_END_Z + stairWallLen / 2 - 0.2);
@@ -442,7 +440,7 @@ export function buildStairwellChamber() {
     const railLen = Math.hypot(totalDepth, FLOOR_LAYOUT.LANDING_Y);
     const railAngle = Math.atan2(FLOOR_LAYOUT.LANDING_Y, totalDepth);
     [-1, 1].forEach((side) => {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, railLen, 8), railMat);
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, railLen, 8), railMat);
         rail.rotation.x = Math.PI / 2 - railAngle;
         rail.position.set(
             side * (FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.12),
@@ -455,7 +453,7 @@ export function buildStairwellChamber() {
     // ─── 2. JUNCTION LANDING CHAMBER ───
     const chamberW = 13.6;
     const chamberD = 8.6;
-    const chamberH = 4.5;
+    const chamberH = 4.6;
     const ly = FLOOR_LAYOUT.LANDING_Y;
 
     const landingFloor = new THREE.Mesh(new THREE.BoxGeometry(chamberW, 0.3, chamberD), floorMat);
@@ -466,7 +464,6 @@ export function buildStairwellChamber() {
     landingCeiling.position.set(0, ly + chamberH, -1.6);
     group.add(landingCeiling);
 
-    // Left & right walls of landing
     const leftLandingWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, chamberH, chamberD), wallMat);
     leftLandingWall.position.set(-chamberW / 2, ly + chamberH / 2, -1.6);
     group.add(leftLandingWall);
@@ -475,7 +472,6 @@ export function buildStairwellChamber() {
     rightLandingWall.position.set(chamberW / 2, ly + chamberH / 2, -1.6);
     group.add(rightLandingWall);
 
-    // Front landing wall wings (framing stair opening)
     const wingW = (chamberW - stairWidth) / 2;
     const frontLeftWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, chamberH, 0.4), wallMat);
     frontLeftWing.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - wingW / 2, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
@@ -485,55 +481,52 @@ export function buildStairwellChamber() {
     frontRightWing.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH + wingW / 2, ly + chamberH / 2, FLOOR_LAYOUT.STAIR_END_Z);
     group.add(frontRightWing);
 
-    // Back wall behind 4 doors
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(chamberW, chamberH, 0.4), wallMat);
     backWall.position.set(0, ly + chamberH / 2, -5.85);
     group.add(backWall);
 
-    // ─── 3. CENTRAL QUESTION WALL PILLAR (Directly in front of stairs!) ───
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.1, chamberH, 0.45), wallMat);
-    pillar.position.set(0, ly + chamberH / 2, 0.2);
-    group.add(pillar);
-
-    // Question paper mesh taped on pillar (+Z face, facing ascending player)
-    const paperMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.88,
-        metalness: 0.02,
-    });
-    const paperMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 1.68), paperMat);
-    paperMesh.position.set(0, ly + 1.82, 0.435);
+    // ─── 3. QUESTION PAPER BOARD (Mounted on front-left wing so it NEVER blocks the 4 doors!) ───
+    const paperMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const paperMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), paperMat);
+    paperMesh.position.set(-3.8, ly + 1.9, FLOOR_LAYOUT.STAIR_END_Z - 0.25);
+    paperMesh.rotation.y = Math.PI; // Faces into landing chamber (toward doors & player turning left)
     group.add(paperMesh);
 
-    // Dim overhead spotlight shining down on the question paper
-    const paperLight = new THREE.PointLight(0xffddb0, 2.2, 5.5, 1.8);
-    paperLight.position.set(0, ly + 3.4, 1.15);
+    // Second copy on the stair-right front wall angled slightly so you see it immediately when climbing up!
+    const paperMeshEntry = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.75), paperMat);
+    paperMeshEntry.position.set(-FLOOR_LAYOUT.STAIR_HALF_WIDTH - 1.15, ly + 1.85, FLOOR_LAYOUT.STAIR_END_Z - 1.05);
+    paperMeshEntry.rotation.y = 0.52;
+    group.add(paperMeshEntry);
+
+    // Warm overhead light on paper
+    const paperLight = new THREE.PointLight(0xffebc2, 4.5, 9.0, 1.5);
+    paperLight.position.set(-2.5, ly + 3.6, 1.5);
     group.add(paperLight);
 
     // Floor stencil decal on stair right wall
-    const stencilMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 });
-    const stencilMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), stencilMat);
-    stencilMesh.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.02, 2.35, 6.2);
+    const stencilMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95 });
+    const stencilMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.0), stencilMat);
+    stencilMesh.position.set(FLOOR_LAYOUT.STAIR_HALF_WIDTH - 0.02, 2.45, 6.2);
     stencilMesh.rotation.y = -Math.PI / 2;
     group.add(stencilMesh);
 
-    // Flickering stairwell ceiling bulb
-    const stairBulb = new THREE.PointLight(0x9ca3af, 1.2, 9.5, 2.0);
-    stairBulb.position.set(0, 4.9, 6.4);
+    // Stairwell ceiling light + Landing main eerie light (so room & doors are clearly visible!)
+    const stairBulb = new THREE.PointLight(0xdbeafe, 4.8, 18.0, 1.4);
+    stairBulb.position.set(0, 5.1, 6.6);
     group.add(stairBulb);
 
-    // ─── 4. FOUR JUNCTION DOORS ───
+    const landingLight = new THREE.PointLight(0xcbd5e1, 5.5, 22.0, 1.25);
+    landingLight.position.set(0, ly + 4.1, -1.8);
+    group.add(landingLight);
+
+    // ─── 4. FOUR CLEARLY VISIBLE JUNCTION DOORS ───
     const doors = [];
-    const doorMatBase = new THREE.MeshStandardMaterial({
-        map: rustyTex,
-        roughness: 0.72,
-        metalness: 0.45,
-    });
     const frameMat = new THREE.MeshStandardMaterial({
-        color: 0x171717,
-        roughness: 0.85,
-        metalness: 0.6,
+        color: 0x27272a,
+        roughness: 0.75,
+        metalness: 0.5,
     });
+    const trimGlowMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
 
     FLOOR_LAYOUT.DOOR_XS.forEach((dx, idx) => {
         const doorContainer = new THREE.Group();
@@ -542,19 +535,23 @@ export function buildStairwellChamber() {
         // Dark void behind door
         const voidPlane = new THREE.Mesh(
             new THREE.PlaneGeometry(1.5, 2.7),
-            new THREE.MeshBasicMaterial({ color: 0x020202 })
+            new THREE.MeshBasicMaterial({ color: 0x050507 })
         );
         voidPlane.position.set(0, 1.35, -0.18);
         doorContainer.add(voidPlane);
 
-        // Door frame
-        const topFrame = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 0.28), frameMat);
-        topFrame.position.set(0, 2.74, 0);
+        // Door frame + red emergency glow trim
+        const topFrame = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.18, 0.3), frameMat);
+        topFrame.position.set(0, 2.75, 0);
         doorContainer.add(topFrame);
 
-        [-0.82, 0.82].forEach((fx) => {
-            const sideFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.74, 0.28), frameMat);
-            sideFrame.position.set(fx, 1.37, 0);
+        const topGlow = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.05, 0.32), trimGlowMat);
+        topGlow.position.set(0, 2.86, 0.02);
+        doorContainer.add(topGlow);
+
+        [-0.86, 0.86].forEach((fx) => {
+            const sideFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.76, 0.3), frameMat);
+            sideFrame.position.set(fx, 1.38, 0);
             doorContainer.add(sideFrame);
         });
 
@@ -562,33 +559,35 @@ export function buildStairwellChamber() {
         const pivot = new THREE.Group();
         pivot.position.set(-0.74, 0, 0);
 
-        const leafMat = doorMatBase.clone();
+        const leafMat = new THREE.MeshStandardMaterial({
+            map: createDoorLeafTexture(idx + 1),
+            roughness: 0.68,
+            metalness: 0.35,
+        });
         const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.66, 0.12), leafMat);
         leaf.position.set(0.74, 1.33, 0);
         leaf.userData = { isDoor: true, doorIndex: idx };
         pivot.add(leaf);
 
-        // Rusty door handle
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.14), railMat);
-        handle.position.set(1.26, 1.25, 0.09);
+        // Bright metallic door handle
+        const handle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.07, 0.16),
+            new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.85, roughness: 0.25 })
+        );
+        handle.position.set(1.24, 1.25, 0.1);
         pivot.add(handle);
 
         doorContainer.add(pivot);
 
-        // Plaque above door showing choice text
-        const plaqueMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            emissive: 0x220808,
-            emissiveIntensity: 0.55,
-            roughness: 0.6,
-        });
-        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 0.92), plaqueMat);
-        plaque.position.set(0, 3.36, 0.14);
+        // Self-lit glowing plaque above door (MeshBasicMaterial so it ALWAYS shines clearly!)
+        const plaqueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 1.05), plaqueMat);
+        plaque.position.set(0, 3.48, 0.18);
         doorContainer.add(plaque);
 
-        // Subtle red/amber door light
-        const doorLight = new THREE.PointLight(0x991b1b, 0.75, 4.2, 2.0);
-        doorLight.position.set(0, 2.95, 0.85);
+        // Overhead doorway lamp illuminating door & floor in front of it
+        const doorLight = new THREE.PointLight(0xfca5a5, 3.6, 8.5, 1.45);
+        doorLight.position.set(0, 3.1, 1.15);
         doorContainer.add(doorLight);
 
         group.add(doorContainer);
@@ -607,7 +606,7 @@ export function buildStairwellChamber() {
         });
     });
 
-    // ─── 5. SCP-087-1 ENTITY (Hidden until jumpscare or distant sighting) ───
+    // ─── 5. SCP-087-1 ENTITY (Hidden until jumpscare) ───
     const entityTex = createScpEntityTexture();
     const entityMat = new THREE.MeshBasicMaterial({
         map: entityTex,
@@ -630,39 +629,40 @@ export function buildStairwellChamber() {
     };
 }
 
-export function createSurvivorAvatar(name, colorHex = '#38bdf8') {
+/**
+ * Loads a real rigged 3D character (.glb) with built-in Idle & Walk AnimationMixer!
+ */
+export function createSurvivorAvatar(name, colorHex = '#38bdf8', avatarIndex = 0) {
     const group = new THREE.Group();
 
-    const bodyMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.85,
-    });
-    const headMat = new THREE.MeshStandardMaterial({
-        color: 0xd6d3d1,
-        roughness: 0.7,
-    });
-
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.05, 10), bodyMat);
-    torso.position.y = 0.95;
-    group.add(torso);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 12), headMat);
-    head.position.y = 1.65;
-    group.add(head);
+    // Temporary lightweight placeholder while GLB loads
+    const placeholder = new THREE.Group();
+    const torso = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.26, 0.95, 10),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.75 })
+    );
+    torso.position.y = 0.9;
+    const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.65 })
+    );
+    head.position.y = 1.58;
+    placeholder.add(torso, head);
+    group.add(placeholder);
 
     // Survivor's flashlight beam cone
-    const beamGeo = new THREE.ConeGeometry(0.7, 3.6, 12, 1, true);
-    beamGeo.translate(0, -1.8, 0);
+    const beamGeo = new THREE.ConeGeometry(0.75, 4.2, 12, 1, true);
+    beamGeo.translate(0, -2.1, 0);
     beamGeo.rotateX(Math.PI / 2);
     const beamMat = new THREE.MeshBasicMaterial({
         color: 0xfef3c7,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.18,
         side: THREE.DoubleSide,
         depthWrite: false,
     });
     const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(0.2, 1.38, -0.2);
+    beam.position.set(0.22, 1.32, -0.2);
     group.add(beam);
 
     // Floating nameplate
@@ -670,10 +670,10 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8') {
     canvas.width = 256;
     canvas.height = 64;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
     ctx.fillRect(4, 8, 248, 48);
     ctx.strokeStyle = colorHex;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.strokeRect(4, 8, 248, 48);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 26px "Sarabun", sans-serif';
@@ -683,9 +683,86 @@ export function createSurvivorAvatar(name, colorHex = '#38bdf8') {
     const nameTex = new THREE.CanvasTexture(canvas);
     nameTex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex, transparent: true }));
-    sprite.scale.set(1.3, 0.32, 1);
-    sprite.position.set(0, 2.15, 0);
+    sprite.scale.set(1.35, 0.34, 1);
+    sprite.position.set(0, 2.2, 0);
     group.add(sprite);
 
-    return { group, beam };
+    const animState = {
+        mixer: null,
+        idleAction: null,
+        walkAction: null,
+        isMoving: false,
+        lastX: null,
+        lastZ: null,
+    };
+
+    const glbUrl = DRIVER_GLBS[Math.abs(avatarIndex) % DRIVER_GLBS.length];
+    sharedGltfLoader.load(
+        glbUrl,
+        (gltf) => {
+            if (!gltf?.scene) return;
+            const model = gltf.scene;
+            model.traverse((node) => {
+                if (node.isMesh) {
+                    node.frustumCulled = false;
+                }
+            });
+            // Kenney mini character scaled to realistic ~1.65m survivor height facing -Z
+            model.scale.setScalar(1.95);
+            model.rotation.y = Math.PI;
+            model.position.set(0, 0, 0);
+
+            placeholder.visible = false;
+            group.add(model);
+
+            if (gltf.animations && gltf.animations.length > 0) {
+                const mixer = new THREE.AnimationMixer(model);
+                const findClip = (names) =>
+                    gltf.animations.find((a) => names.some((n) => a.name.toLowerCase().includes(n)));
+
+                const idleClip = findClip(['idle', 'static']) || gltf.animations[0];
+                const walkClip = findClip(['walk', 'sprint', 'run']) || idleClip;
+
+                const idleAction = mixer.clipAction(idleClip);
+                const walkAction = mixer.clipAction(walkClip);
+                idleAction.play();
+
+                animState.mixer = mixer;
+                animState.idleAction = idleAction;
+                animState.walkAction = walkAction;
+            }
+        },
+        undefined,
+        () => {
+            // Keep placeholder mesh if GLB fails
+        }
+    );
+
+    const setMoving = (moving) => {
+        if (animState.isMoving === moving) return;
+        animState.isMoving = moving;
+        if (!animState.idleAction || !animState.walkAction || animState.idleAction === animState.walkAction) return;
+
+        if (moving) {
+            animState.walkAction.reset().setEffectiveTimeScale(1.15).setEffectiveWeight(1).play();
+            animState.idleAction.crossFadeTo(animState.walkAction, 0.18, false);
+        } else {
+            animState.idleAction.reset().setEffectiveWeight(1).play();
+            animState.walkAction.crossFadeTo(animState.idleAction, 0.22, false);
+        }
+    };
+
+    const update = (dt, x, z) => {
+        if (animState.lastX !== null && animState.lastZ !== null) {
+            const movedDist = Math.hypot(x - animState.lastX, z - animState.lastZ);
+            setMoving(movedDist > 0.008);
+        }
+        animState.lastX = x;
+        animState.lastZ = z;
+        if (animState.mixer) {
+            animState.mixer.update(dt);
+        }
+    };
+
+    return { group, beam, update, setMoving };
 }
