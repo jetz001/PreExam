@@ -568,7 +568,14 @@ export default function Scp087Game({
             p.status = 'dead';
             p.diedOnFloor = p.floor;
             jumpscareStartRef.current = performance.now();
-            jumpscareTunnelXRef.current = FLOOR_LAYOUT.DOOR_XS[doorIndex] ?? p.x;
+            const chosenTunnelX = FLOOR_LAYOUT.DOOR_XS[doorIndex] ?? p.x;
+            jumpscareTunnelXRef.current = chosenTunnelX;
+            // Position player cleanly inside the chosen dark corridor facing straight down it (-Z)
+            p.x = chosenTunnelX;
+            p.z = Math.min(p.z, FLOOR_LAYOUT.DOOR_Z - 1.4);
+            p.y = FLOOR_LAYOUT.LANDING_Y + FLOOR_LAYOUT.PLAYER_EYE_HEIGHT;
+            p.yaw = 0;
+            p.pitch = 0;
             jumpscareAudioPlayedRef.current = false;
             setPhase('jumpscare');
             // Synchronously activate a preloaded 3D ghost on Frame 1 (ZERO network delay!)
@@ -998,10 +1005,10 @@ export default function Scp087Game({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x07080c);
-        scene.fog = new THREE.FogExp2(0x07080c, 0.048);
+        scene.background = new THREE.Color(0x040507);
+        scene.fog = new THREE.FogExp2(0x040507, 0.062);
 
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 52);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 48);
         camera.rotation.order = 'YXZ';
 
         const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900);
@@ -1012,18 +1019,18 @@ export default function Scp087Game({
         renderer.setSize(width, height);
         renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = 0.98;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // Sweet-spot horror lighting: eerie dim concrete room, pitch-black inside walk-in tunnels
-        const hemi = new THREE.HemisphereLight(0x8899b8, 0x1d2029, 0.82);
+        // Half-brightness spooky horror lighting: moody dark room, pitch-black inside walk-in tunnels
+        const hemi = new THREE.HemisphereLight(0x708098, 0x12141a, 0.38);
         scene.add(hemi);
-        const ambient = new THREE.AmbientLight(0x3a404d, 0.65);
+        const ambient = new THREE.AmbientLight(0x222630, 0.30);
         scene.add(ambient);
 
-        // Balanced camera visibility cone (dims to 0 deep inside tunnels)
-        const flashlight = new THREE.SpotLight(0xfff1d6, 14.0, 24.0, Math.PI / 3.6, 0.65, 1.0);
+        // Dimmer camera visibility cone (dims to 0 deep inside tunnels)
+        const flashlight = new THREE.SpotLight(0xffe9c7, 7.5, 20.0, Math.PI / 3.8, 0.68, 1.0);
         const flashTarget = new THREE.Object3D();
         scene.add(flashlight);
         scene.add(flashTarget);
@@ -1203,9 +1210,9 @@ export default function Scp087Game({
             // Flicker hanging stairwell bulb & sway center horror lamp
             const flicker = Math.sin(now * 0.017) * Math.sin(now * 0.053);
             const isDim = flicker > 0.9;
-            chamber.stairBulb.intensity = isDim ? 2.0 : 6.5 + Math.sin(now * 0.004) * 0.8;
+            chamber.stairBulb.intensity = isDim ? 1.0 : 3.2 + Math.sin(now * 0.004) * 0.5;
             if (chamber.stairBulbMat) {
-                chamber.stairBulbMat.color.setHex(isDim ? 0x475569 : 0xcbd5e1);
+                chamber.stairBulbMat.color.setHex(isDim ? 0x334155 : 0x94a3b8);
             }
             if (chamber.landingBulbFixture) {
                 chamber.landingBulbFixture.rotation.z = Math.sin(now * 0.0014) * 0.055;
@@ -1304,8 +1311,8 @@ export default function Scp087Game({
                         openDoor(tunnelIdx);
                     }
                 }
-                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.048 + tunnelDepthRatio * 0.35, dt * 6);
-                const baseBeam = flashlightRef.current ? 14.0 : 0;
+                scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.062 + tunnelDepthRatio * 0.34, dt * 6);
+                const baseBeam = flashlightRef.current ? 7.5 : 0;
                 flashlight.intensity = baseBeam * (1 - tunnelDepthRatio * 0.96);
                 chamber.entityMesh.visible = false;
                 ghostCtrl.hide();
@@ -1343,13 +1350,13 @@ export default function Scp087Game({
                 const tunnelX = jumpscareTunnelXRef.current;
 
                 // Force camera to stare straight down the dark corridor toward the oncoming ghost
-                p.yaw = THREE.MathUtils.lerp(p.yaw, 0, dt * 12);
-                p.pitch = THREE.MathUtils.lerp(p.pitch, 0.01, dt * 12);
-                scene.fog.density = 0.022; // Clear fog during strobe flashes so the sprinting 3D ghost is 100% visible!
+                p.yaw = 0;
+                p.pitch = 0.02;
+                scene.fog.density = 0.018; // Clear fog during strobe flashes so the sprinting 3D ghost is 100% visible!
 
-                const rushProgress = Math.max(0, Math.min(1, (elapsed - 0.25) / 1.6));
-                const startZ = p.z - 5.2;
-                const endZ = p.z - 0.95;
+                const rushProgress = Math.max(0, Math.min(1, (elapsed - 0.2) / 1.65));
+                const startZ = p.z - 4.4;
+                const endZ = p.z - 0.85;
                 const ghostZ = THREE.MathUtils.lerp(startZ, endZ, rushProgress * rushProgress);
 
                 // Trigger loud jumpscare scream right as the first strobe reveals the sprinting ghost

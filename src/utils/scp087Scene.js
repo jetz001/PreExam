@@ -78,10 +78,11 @@ export function createHorrorGhostController(scene) {
                 node.material = new THREE.MeshStandardMaterial({
                     map: oldMat?.map || null,
                     color: new THREE.Color(tint),
-                    roughness: 0.85,
+                    roughness: 0.82,
                     metalness: 0.08,
-                    emissive: new THREE.Color(0x260608),
-                    emissiveIntensity: 0.65,
+                    emissive: new THREE.Color(0x3a0c0e),
+                    emissiveIntensity: 0.85,
+                    side: THREE.DoubleSide,
                 });
             }
         });
@@ -858,15 +859,15 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
     paperMesh.rotation.y = Math.PI;
     group.add(paperMesh);
 
-    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd699, 6.5, 10.5);
+    const paperBulbFixture = createHangingBulbFixture(1.15, 0xfde68a, 0xffd699, 4.0, 9.0);
     paperBulbFixture.fixture.position.set(-4.15, ly + chamberH - 0.15, 1.45);
     group.add(paperBulbFixture.fixture);
 
-    const stairBulbFixture = createHangingBulbFixture(1.0, 0xe2e8f0, 0xcbd5e1, 6.5, 15.0);
+    const stairBulbFixture = createHangingBulbFixture(1.0, 0x94a3b8, 0x94a3b8, 3.2, 13.0);
     stairBulbFixture.fixture.position.set(0, 6.0, 6.6);
     group.add(stairBulbFixture.fixture);
 
-    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0xcbd5e1, 7.5, 18.0);
+    const landingBulbFixture = createHangingBulbFixture(1.3, 0xfef08a, 0x94a3b8, 3.8, 15.0);
     landingBulbFixture.fixture.position.set(0, ly + chamberH - 0.15, -1.6);
     group.add(landingBulbFixture.fixture);
 
@@ -882,9 +883,9 @@ export function buildStairwellChamber({ isMobile = false } = {}) {
     stencilMesh.rotation.y = -Math.PI / 2;
     group.add(stencilMesh);
 
-    // ─── 4. FOUR OPEN WALK-IN DARK CORRIDOR TUNNELS (Gets darker the deeper you walk!) ───
+    // ─── 4. FOUR OPEN WALK-IN DARK CORRIDOR TUNNELS (Extended to -15.5 so rushing ghosts never clip behind void wall!) ───
     const doors = [];
-    const tunnelLen = Math.abs(FLOOR_LAYOUT.TUNNEL_END_Z - FLOOR_LAYOUT.DOOR_Z);
+    const tunnelLen = Math.abs(FLOOR_LAYOUT.TUNNEL_END_Z - FLOOR_LAYOUT.DOOR_Z) + 4.5;
     const tunnelW = FLOOR_LAYOUT.TUNNEL_HALF_W * 2;
     const tunnelH = 2.9;
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85, metalness: 0.6 });
