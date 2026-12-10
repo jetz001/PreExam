@@ -82,6 +82,24 @@ const ASSET_ROOT = '/arcade/kart-gp';
 
 const KART_THEMES = KART_COLOR_THEMES;
 
+/* ─────────────────────────────────────────────
+   Kart GP Audio (SFX + looping engine / crowd / BGM)
+   Files live in /public/arcade/kart-gp/audio/ (falls back to WebAudio beeps if a file is missing)
+───────────────────────────────────────────── */
+const KART_AUDIO_BASE = '/arcade/kart-gp/audio/';
+const KART_SFX_FILES = {
+    tick: 'kart_countdown_tick.mp3',
+    go: 'kart_go.mp3',
+    boost: 'kart_boost.mp3',
+    pickup: 'kart_item_pickup.mp3',
+    shell: 'kart_shell_launch.mp3',
+    hit: 'kart_hit.mp3',
+    lightning: 'kart_lightning.mp3',
+    correct: 'kart_correct.mp3',
+    wrong: 'kart_wrong.mp3',
+    finish: 'kart_finish.mp3',
+};
+
 const ITEMS_META = {
     SHELL: { icon: '🐢', label: 'SHELL', color: 'from-emerald-400 to-green-600', desc: 'ยิงกระดองใส่คู่แข่งข้างหน้า' },
     LIGHTNING: { icon: '⚡', label: 'LIGHTNING', color: 'from-amber-400 to-yellow-500', desc: 'ฟ้าผ่าคู่แข่งทุกคันให้ช้าลง' },
@@ -567,6 +585,65 @@ export default function KartRallyGame({
         } catch {
             // ignore audio errors
         }
+    }, []);
+
+    // One-shot SFX from /public/arcade/kart-gp/audio (falls back to a synthetic beep if the file is unavailable)
+    const playSfx = useCallback((name, fallback = null, vol = 0.85) => {
+        if (audioRef.current.muted || typeof window === 'undefined') return;
+        const file = KART_SFX_FILES[name];
+        if (!file) { if (fallback) fallback(); return; }
+        try {
+            const a = new Audio(`${KART_AUDIO_BASE}${file}`);
+            a.volume = vol;
+            a.onerror = () => { if (fallback) fallback(); };
+            const p = a.play();
+            if (p && p.catch) p.catch(() => { if (fallback) fallback(); });
+        } catch {
+            if (fallback) fallback();
+        }
+    }, []);
+
+    const loopsRef = useRef({ bgm: null, engine: null, crowd: null });
+
+    const stopRaceAudio = useCallback(() => {
+        const l = loopsRef.current;
+        ['bgm', 'engine', 'crowd'].forEach((k) => {
+            if (l[k]) {
+                try { l[k].pause(); } catch { /* ignore */ }
+                l[k] = null;
+            }
+        });
+    }, []);
+
+    const startRaceAudio = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        stopRaceAudio();
+        const mk = (file, vol) => {
+            try {
+                const a = new Audio(`${KART_AUDIO_BASE}${file}`);
+                a.loop = true;
+                a.volume = vol;
+                a.muted = audioRef.current.muted;
+                const p = a.play();
+                if (p && p.catch) p.catch(() => {});
+                return a;
+            } catch {
+                return null;
+            }
+        };
+        loopsRef.current.bgm = mk('kart_race_bgm.mp3', 0.32);
+        loopsRef.current.crowd = mk('kart_crowd_ambience.mp3', 0.16);
+        loopsRef.current.engine = mk('kart_engine_loop.mp3', 0.2);
+    }, [stopRaceAudio]);
+
+    const updateEngineAudio = useCallback((speed) => {
+        const e = loopsRef.current.engine;
+        if (!e) return;
+        const t = Math.max(0, Math.min(1.3, speed / 80));
+        try {
+            e.playbackRate = 0.75 + t * 0.85;
+            e.volume = Math.min(1, 0.16 + t * 0.2);
+        } catch { /* ignore */ }
     }, []);
 
     // Fetch live D1 non-calculation questions
@@ -1167,11 +1244,12 @@ export default function KartRallyGame({
                 const curInt = Math.ceil(state.countdown);
                 if (curInt !== state.lastCountInt && curInt > 0) {
                     state.lastCountInt = curInt;
-                    playBeep(440, 0.12);
+                    playSfx('tick', () => playBeep(440, 0.12));
                 }
                 if (state.countdown <= 0) {
                     state.countdown = 0;
-                    playBeep(880, 0.25, 'square', 0.14);
+                    playSfx('go', () => playBeep(880, 0.25, 'square', 0.14));
+                    startRaceAudio();
                     setBanner('GO!! ซิ่งเลย!', 'good', 1.5);
                 }
             } else if (!state.finished) {
@@ -1195,12 +1273,12 @@ export default function KartRallyGame({
                         state.heldItem = null;
                         if (used === 'TURBO') {
                             player.boostTimer = Math.max(player.boostTimer, 2.4);
-                            playBeep(760, 0.22, 'sawtooth', 0.14);
+                            playSfx('boost', () => playBeep(760, 0.22, 'sawtooth', 0.14));
                             setBanner('🚀 TURBO BOOST!', 'good', 1.6);
                             spawnBurst(player.root.position, 0x38bdf8, 22);
                         } else if (used === 'LIGHTNING') {
                             state.skyFlash = 0.5;
-                            playBeep(190, 0.35, 'sawtooth', 0.16);
+                            playSfx('lightning', () => playBeep(190, 0.35, 'sawtooth', 0.16));
                             setBanner('⚡ ฟ้าผ่าคู่แข่งทุกคัน!', 'good', 1.8);
                             karts.slice(1).forEach((b) => {
                                 b.stunTimer = 2.0;
@@ -1209,7 +1287,7 @@ export default function KartRallyGame({
                             });
                         } else if (used === 'SHELL') {
                             launchShell(player);
-                            playBeep(620, 0.16, 'triangle', 0.14);
+                            playSfx('shell', () => playBeep(620, 0.16, 'triangle', 0.14));
                             setBanner('🐢 ยิงกระดอง!', 'info', 1.2);
                         }
                     }
@@ -1233,6 +1311,7 @@ export default function KartRallyGame({
                 const visualSteer = steerInput !== 0 ? steerInput : THREE.MathUtils.clamp(dragDelta * 3.0, -1, 1);
                 player.steerAngle += (visualSteer * (inpDrift ? 0.38 : 0.24) - player.steerAngle) * Math.min(1, dt * 10);
                 player.s += player.speed * dt;
+                updateEngineAudio(player.speed);
                 state.score += Math.round(player.speed * dt * 0.45);
 
                 // Boost Pad Collisions
@@ -1242,7 +1321,7 @@ export default function KartRallyGame({
                         bp.cooldown = 2.0;
                         player.boostTimer = Math.max(player.boostTimer, 1.8);
                         state.score += 100;
-                        playBeep(820, 0.18, 'triangle', 0.13);
+                        playSfx('boost', () => playBeep(820, 0.18, 'triangle', 0.13));
                         spawnBurst(player.root.position, 0x38bdf8, 16);
                         setBanner('⚡ SPEED PAD BOOST! +100', 'good', 1.1);
                     }
@@ -1267,7 +1346,7 @@ export default function KartRallyGame({
                         if (!state.heldItem) {
                             const pool = ['SHELL', 'LIGHTNING', 'TURBO'];
                             state.heldItem = pool[Math.floor(Math.random() * pool.length)];
-                            playBeep(920, 0.14, 'sine', 0.13);
+                            playSfx('pickup', () => playBeep(920, 0.14, 'sine', 0.13));
                             setBanner(`🎁 ได้ไอเทม ${ITEMS_META[state.heldItem].icon} ${state.heldItem}!`, 'info', 1.6);
                         }
                     }
@@ -1285,14 +1364,14 @@ export default function KartRallyGame({
                         if (chosenSide === activeGateData.correctSide) {
                             player.boostTimer = Math.max(player.boostTimer, 2.5);
                             state.score += 250;
-                            playBeep(980, 0.24, 'triangle', 0.16);
+                            playSfx('correct', () => playBeep(980, 0.24, 'triangle', 0.16));
                             spawnBurst(player.root.position, 0x4ade80, 26);
                             setBanner('✅ ตอบถูก! TURBO BOOST +250', 'good', 2.0);
                         } else {
                             player.stunTimer = 1.6;
                             player.speed *= 0.35;
                             state.skyFlash = 0.55;
-                            playBeep(170, 0.38, 'sawtooth', 0.17);
+                            playSfx('wrong', () => playBeep(170, 0.38, 'sawtooth', 0.17));
                             spawnLightning(player.root.position);
                             setBanner('⚡ ตอบผิด! โดนฟ้าผ่า!', 'bad', 2.0);
                         }
@@ -1340,7 +1419,7 @@ export default function KartRallyGame({
                             b.speed *= 0.3;
                             state.score += 150;
                             spawnBurst(b.root.position, 0x22c55e, 18);
-                            playBeep(320, 0.2, 'square', 0.14);
+                            playSfx('hit', () => playBeep(320, 0.2, 'square', 0.14));
                             setBanner(`💥 ยิงโดน ${b.name}! +150`, 'good', 1.4);
                             hit = true;
                             break;
@@ -1359,7 +1438,8 @@ export default function KartRallyGame({
                     const finalRank = sorted.findIndex((k) => k.isPlayer) + 1;
                     const rankBonus = finalRank === 1 ? 500 : finalRank === 2 ? 300 : finalRank === 3 ? 150 : 50;
                     state.score += rankBonus;
-                    playBeep(1046, 0.35, 'triangle', 0.16);
+                    stopRaceAudio();
+                    playSfx('finish', () => playBeep(1046, 0.35, 'triangle', 0.16));
                     submitRaceScore(state.score);
                 }
             }
@@ -1487,11 +1567,13 @@ export default function KartRallyGame({
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onResize);
             renderer.dispose();
+            stopRaceAudio();
         };
-    }, [mapCfg, playerName, roster, restartNonce, playBeep, submitRaceScore]);
+    }, [mapCfg, playerName, roster, restartNonce, playBeep, playSfx, startRaceAudio, stopRaceAudio, updateEngineAudio, submitRaceScore]);
 
     const toggleMute = () => {
         audioRef.current.muted = !audioRef.current.muted;
+        Object.values(loopsRef.current).forEach((a) => { if (a) a.muted = audioRef.current.muted; });
         setMuted(audioRef.current.muted);
     };
 
