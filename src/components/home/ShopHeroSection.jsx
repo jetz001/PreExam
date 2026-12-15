@@ -107,7 +107,13 @@ export default function ShopHeroSection() {
         </motion.div>
 
         {/* Product Showcase Grid (Staggered Entrance -> Aligned at y: 0) */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div
+          className={`grid gap-5 ${
+            featuredProducts.length <= 2
+              ? 'mx-auto max-w-4xl grid-cols-1 md:grid-cols-2'
+              : 'grid-cols-1 md:grid-cols-3'
+          }`}
+        >
           {featuredProducts.map((item, idx) => (
             <motion.div
               key={item.id}

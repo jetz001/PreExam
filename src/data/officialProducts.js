@@ -2,7 +2,6 @@ export const SHOP_CATEGORIES = [
   { id: 'all', label: 'ทั้งหมด' },
   { id: 'ebook', label: 'E-Book & ชีทสรุป' },
   { id: 'membership', label: 'แพ็กเกจสมาชิก' },
-  { id: 'merch', label: 'สินค้า Official' },
 ];
 
 export const OFFICIAL_PRODUCTS = [
@@ -50,29 +49,6 @@ export const OFFICIAL_PRODUCTS = [
       'เข้าถึงข้อสอบจริงกว่า 3,400+ ข้อไม่จำกัด',
       'โหมดจำลองสนามสอบจับเวลาเสมือนจริง',
       'ไม่มีโฆษณาคั่น พร้อมป้ายยศ VIP',
-    ],
-  },
-  {
-    id: 'korpor-workbook-kit',
-    category: 'merch',
-    badge: 'Official Edition',
-    badgeColor: 'from-sky-400 to-indigo-600',
-    cardGradient: 'from-[#1e3a8a] via-[#1e1b4b] to-[#0f172a]',
-    glowColor: 'rgba(56, 189, 248, 0.3)',
-    iconType: 'kit',
-    image: '/images/shop/study-kit.jpg',
-    title: 'PreExam Study Kit Set',
-    subtitle: 'สมุดโน้ตปกแข็ง + ปากกา Official + การ์ดสรุปสูตร ก.พ.',
-    price: 259,
-    originalPrice: 350,
-    unit: 'บาท',
-    to: '/contact?product=study-kit',
-    ctaLabel: 'สั่งจอง / สอบถาม',
-    featured: true,
-    highlights: [
-      'สมุดโน้ตกระดาษถนอมสายตา พิมพ์ลาย PreExam',
-      'ปากกาลูกลื่นหมึกเจลสีทองพรีเมียม',
-      'จัดส่งทั่วประเทศ แพ็กกันกระแทกอย่างดี',
     ],
   },
 ];

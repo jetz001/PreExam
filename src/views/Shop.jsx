@@ -108,7 +108,13 @@ export default function Shop() {
         </div>
 
         {/* Product Grid */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        <div
+          className={`grid gap-6 ${
+            filteredProducts.length <= 2
+              ? 'mx-auto max-w-4xl grid-cols-1 md:grid-cols-2'
+              : 'grid-cols-1 md:grid-cols-3'
+          }`}
+        >
           {filteredProducts.map((item) => (
             <div
               key={item.id}
