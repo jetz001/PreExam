@@ -27,6 +27,9 @@ export default function EbookCheckout() {
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const [recoverEmail, setRecoverEmail] = useState('');
+  const [recovering, setRecovering] = useState(false);
 
   // step: 'form' | 'qr' | 'paid'
   const [step, setStep] = useState('form');
@@ -172,6 +175,39 @@ export default function EbookCheckout() {
     }
     setOrder(null);
     setStep('form');
+  };
+
+  const handleRecoverOrder = async (e) => {
+    e.preventDefault();
+    const trimmed = recoverEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      toast.error('กรุณากรอกอีเมลที่ใช้สั่งซื้อให้ถูกต้อง');
+      return;
+    }
+    setRecovering(true);
+    try {
+      const { data } = await api.post('/ebooks/recover-order', { email: trimmed });
+      if (data?.success && data.status === 'paid') {
+        const paidOrder = { ...data, status: 'paid' };
+        setOrder(paidOrder);
+        setBuyerName(paidOrder.buyerName || '');
+        setBuyerEmail(paidOrder.buyerEmail || trimmed);
+        setStep('paid');
+        setRecoverOpen(false);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(paidOrder));
+        } catch {
+          // ignore
+        }
+        toast.success('พบคำสั่งซื้อที่ชำระเงินแล้ว! ดาวน์โหลดไฟล์ได้ทันที');
+      } else {
+        toast.error(data?.message || 'ยังไม่พบคำสั่งซื้อที่ชำระเงินสำเร็จ');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'ไม่พบรายการที่ชำระเงินแล้วสำหรับอีเมลนี้');
+    } finally {
+      setRecovering(false);
+    }
   };
 
   return (
@@ -372,6 +408,56 @@ export default function EbookCheckout() {
                   รองรับทุกแอปธนาคารไทยผ่าน Thai QR PromptPay (Stripe)
                 </div>
               </form>
+            )}
+
+            {/* Order Recovery Fallback (if browser closed or email missed) */}
+            {step !== 'paid' && (
+              <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-4 sm:px-7">
+                {!recoverOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoverOpen(true);
+                      if (!recoverEmail && buyerEmail) setRecoverEmail(buyerEmail);
+                    }}
+                    className="w-full text-center text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                  >
+                    เคยจ่ายเงินแล้ว / ปิดหน้าจอก่อนหรือไม่ได้รับอีเมล? กดดึงลิงก์ดาวน์โหลดที่นี่ →
+                  </button>
+                ) : (
+                  <form onSubmit={handleRecoverOrder} className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">
+                        ค้นหาออเดอร์ที่ชำระเงินแล้วด้วยอีเมล
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRecoverOpen(false)}
+                        className="text-[11px] font-semibold text-slate-400 hover:text-slate-600"
+                      >
+                        ปิด
+                      </button>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        value={recoverEmail}
+                        onChange={(e) => setRecoverEmail(e.target.value)}
+                        placeholder="กรอกอีเมลที่ใช้สั่งซื้อ..."
+                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        disabled={recovering}
+                        className="shrink-0 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                      >
+                        {recovering ? 'กำลังค้นหา...' : 'ดึงไฟล์เลย'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             )}
 
             {/* Step 2: Live PromptPay QR Code */}

@@ -286,7 +286,14 @@ export async function handleEbookRoutes(request: Request, env: Env, url: URL): P
     return jsonCors({ ok: true }, 204);
   }
 
-  const origin = "https://preexam.online";
+  const resolveOrigin = (req: Request, reqUrl: URL) => {
+    const hdrOrigin = req.headers.get("origin") || "";
+    if (hdrOrigin.includes("preexam.pages.dev")) return "https://preexam.pages.dev";
+    if (reqUrl.hostname.includes("preexam.pages.dev")) return "https://preexam.pages.dev";
+    if (hdrOrigin.includes("preexam.online") || reqUrl.hostname.includes("preexam.online")) return "https://preexam.online";
+    return "https://preexam.pages.dev";
+  };
+  const origin = resolveOrigin(request, url);
 
   // 1. Get product catalog info
   if (url.pathname === "/api/ebooks/products" && request.method === "GET") {
@@ -499,6 +506,76 @@ export async function handleEbookRoutes(request: Request, env: Env, url: URL): P
       .bind(mailRes.error || "send_failed", now, order.id)
       .run();
     return jsonCors({ success: false, message: "ยังส่งอีเมลไม่สำเร็จ", error: mailRes.error }, { status: 500 });
+  }
+
+  // 4b. Recover paid order by buyer email (backup if browser closed or email missed)
+  if (url.pathname === "/api/ebooks/recover-order" && request.method === "POST") {
+    let body: any = null;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonCors({ success: false, message: "ข้อมูลไม่ถูกต้อง" }, { status: 400 });
+    }
+    const email = String(body?.email || "").trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonCors({ success: false, message: "กรุณากรอกอีเมลที่ใช้สั่งซื้อให้ถูกต้อง" }, { status: 400 });
+    }
+
+    await ensureEbookOrdersTable(env.DB);
+    let paidOrder: any = await env.DB
+      .prepare("SELECT * FROM ebook_orders WHERE lower(buyer_email) = ? AND status = 'paid' ORDER BY paid_at DESC, created_at DESC LIMIT 1")
+      .bind(email)
+      .first();
+
+    // If no paid row yet, check recent pending orders directly with Stripe (webhook/polling fallback)
+    if (!paidOrder && env.STRIPE_SECRET_KEY) {
+      const pendingRows = await env.DB
+        .prepare("SELECT * FROM ebook_orders WHERE lower(buyer_email) = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 3")
+        .bind(email)
+        .all();
+      const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
+        apiVersion: "2024-04-10" as any,
+      });
+      for (const row of (pendingRows.results || []) as any[]) {
+        try {
+          const pi = await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id);
+          if (pi.status === "succeeded") {
+            const res = await fulfillEbookPaymentIntent(env, pi, origin);
+            if (res.order) {
+              paidOrder = res.order;
+              break;
+            }
+          }
+        } catch (err) {
+          console.error("recover-order stripe check error:", err);
+        }
+      }
+    }
+
+    if (!paidOrder) {
+      return jsonCors(
+        { success: false, message: "ยังไม่พบรายการที่ชำระเงินสำเร็จสำหรับอีเมลนี้" },
+        { status: 404 }
+      );
+    }
+
+    const product = EBOOK_CATALOG[paidOrder.product_id];
+    if (!product) {
+      return jsonCors({ success: false, message: "ไม่พบข้อมูลสินค้าในคำสั่งซื้อ" }, { status: 404 });
+    }
+
+    return jsonCors({
+      success: true,
+      status: "paid",
+      orderId: paidOrder.id,
+      buyerName: paidOrder.buyer_name,
+      buyerEmail: paidOrder.buyer_email,
+      amountBaht: paidOrder.amount_baht,
+      paidAt: paidOrder.paid_at,
+      emailSent: Boolean(paidOrder.email_sent_at && paidOrder.email_sent_at !== "sending"),
+      emailError: paidOrder.email_error || null,
+      files: buildDownloadItems(origin, product, paidOrder.download_token),
+    });
   }
 
   // 5. Secure tokenized file download from R2
