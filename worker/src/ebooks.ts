@@ -112,6 +112,38 @@ function buildDownloadItems(origin: string, product: EbookProduct, downloadToken
   }));
 }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + CHUNK)));
+  }
+  return btoa(binary);
+}
+
+async function loadMainSummaryAttachment(env: Env, product: EbookProduct): Promise<{ filename: string; contentBase64: string } | null> {
+  if (!env.BUCKET) return null;
+  const mainFile = product.files.find((f) => f.id === "summary");
+  if (!mainFile) return null;
+  try {
+    const obj = await env.BUCKET.get(mainFile.key);
+    if (!obj) return null;
+    // Keep attachment under ~8MB to stay well within Worker memory & Gmail limits
+    if (obj.size > 8 * 1024 * 1024) return null;
+    const buf = new Uint8Array(await obj.arrayBuffer());
+    return { filename: mainFile.filename, contentBase64: uint8ToBase64(buf) };
+  } catch (err) {
+    console.error("loadMainSummaryAttachment error:", err);
+    return null;
+  }
+}
+
+function parseFromHeader(raw: string): { name: string; email: string } {
+  const m = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  if (m) return { name: m[1].trim() || "PreExam", email: m[2].trim() };
+  return { name: "PreExam", email: raw.trim() };
+}
+
 export async function sendEbookDeliveryEmail(
   env: Env,
   order: {
@@ -122,17 +154,19 @@ export async function sendEbookDeliveryEmail(
     amount_baht: number;
     download_token: string;
   },
-  origin = "https://preexam.online"
-): Promise<{ sent: boolean; error?: string }> {
+  origin = "https://preexam.pages.dev"
+): Promise<{ sent: boolean; provider?: string; error?: string }> {
   const product = EBOOK_CATALOG[order.product_id];
   if (!product) return { sent: false, error: "unknown_product" };
 
-  if (!env.RESEND_API_KEY) {
-    return { sent: false, error: "RESEND_API_KEY_NOT_CONFIGURED" };
+  if (!env.RESEND_API_KEY && !env.BREVO_API_KEY) {
+    return { sent: false, error: "NO_EMAIL_PROVIDER_CONFIGURED" };
   }
 
   const fromAddress = env.RESEND_FROM_EMAIL || "PreExam <noreply@preexam.online>";
   const files = buildDownloadItems(origin, product, order.download_token);
+  const subject = `[PreExam] ลิงก์ดาวน์โหลดชุดสรุปกฎหมาย ก.พ. 2570 (${order.id})`;
+  const attachment = await loadMainSummaryAttachment(env, product);
 
   const fileButtonsHtml = files
     .map(
@@ -152,7 +186,7 @@ export async function sendEbookDeliveryEmail(
         <div style="font-size:12px; letter-spacing:1px; color:#fde68a; font-weight:700; margin-bottom:6px;">PREEXAM • ยืนยันการชำระเงินสำเร็จ</div>
         <h1 style="margin:0; font-size:22px; line-height:1.3;">ขอบคุณครับคุณ ${escapeHtml(order.buyer_name)} 🎉</h1>
         <p style="margin:8px 0 0 0; font-size:14px; color:#e2e8f0;">
-          ได้รับยอดชำระเงิน ${order.amount_baht} บาท (PromptPay) เรียบร้อยแล้ว สามารถดาวน์โหลดไฟล์ทั้งหมดได้จากลิงก์ด้านล่างครับ
+          ได้รับยอดชำระเงิน ${order.amount_baht} บาท (PromptPay) เรียบร้อยแล้ว ${attachment ? "แนบไฟล์เล่มหลักมาให้ในอีเมลนี้แล้ว และ" : ""}สามารถดาวน์โหลดไฟล์ทั้งหมดได้จากลิงก์ด้านล่างครับ
         </p>
       </div>
       <div style="padding:24px 28px;">
@@ -161,7 +195,7 @@ export async function sendEbookDeliveryEmail(
         </div>
         ${fileButtonsHtml}
         <div style="margin-top:18px; padding:14px 16px; background:#fefce8; border:1px solid #fde047; border-radius:10px; font-size:13px; color:#713f12;">
-          <strong>💡 แนะนำ:</strong> กดดาวน์โหลดเก็บไว้ในเครื่อง / Google Drive / iCloud ได้เลยครับ และสามารถซ้อมทำข้อสอบจริง ก.พ. จับเวลาเพิ่มได้ที่ <a href="https://preexam.online" style="color:#1d4ed8; font-weight:700;">preexam.online</a>
+          <strong>💡 แนะนำ:</strong> กดดาวน์โหลดเก็บไว้ในเครื่อง / Google Drive / iCloud ได้เลยครับ และสามารถซ้อมทำข้อสอบจริง ก.พ. จับเวลาเพิ่มได้ที่ <a href="https://preexam.pages.dev" style="color:#1d4ed8; font-weight:700;">preexam.pages.dev</a>
         </div>
         <p style="margin-top:20px; font-size:12px; color:#64748b;">
           หมายเลขออเดอร์: ${escapeHtml(order.id)} • หากพบปัญหาในการดาวน์โหลด สามารถทักแชทเพจ Facebook: PreExam ได้ตลอดครับ
@@ -170,29 +204,66 @@ export async function sendEbookDeliveryEmail(
     </div>
   `;
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+  const errors: string[] = [];
+
+  // Primary: Resend
+  if (env.RESEND_API_KEY) {
+    try {
+      const payload: any = {
         from: fromAddress,
         to: [order.buyer_email],
-        subject: `[PreExam] ลิงก์ดาวน์โหลดชุดสรุปกฎหมาย ก.พ. 2570 (${order.id})`,
+        subject,
         html,
-      }),
-    });
-
-    if (!res.ok) {
+      };
+      if (attachment) {
+        payload.attachments = [{ filename: attachment.filename, content: attachment.contentBase64 }];
+      }
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return { sent: true, provider: "resend" };
       const errText = await res.text();
-      return { sent: false, error: `resend_${res.status}: ${errText.slice(0, 200)}` };
+      errors.push(`resend_${res.status}: ${errText.slice(0, 180)}`);
+    } catch (err: any) {
+      errors.push(err?.message || "resend_fetch_failed");
     }
-    return { sent: true };
-  } catch (err: any) {
-    return { sent: false, error: err?.message || "resend_fetch_failed" };
   }
+
+  // Fallback: Brevo (supports Gmail sender if custom domain expires)
+  if (env.BREVO_API_KEY) {
+    try {
+      const sender = parseFromHeader(env.BREVO_FROM_EMAIL || fromAddress);
+      const brevoPayload: any = {
+        sender,
+        to: [{ email: order.buyer_email, name: order.buyer_name }],
+        subject,
+        htmlContent: html,
+      };
+      if (attachment) {
+        brevoPayload.attachment = [{ name: attachment.filename, content: attachment.contentBase64 }];
+      }
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": env.BREVO_API_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(brevoPayload),
+      });
+      if (res.ok) return { sent: true, provider: "brevo" };
+      const errText = await res.text();
+      errors.push(`brevo_${res.status}: ${errText.slice(0, 180)}`);
+    } catch (err: any) {
+      errors.push(err?.message || "brevo_fetch_failed");
+    }
+  }
+
+  return { sent: false, error: errors.join(" | ") || "email_send_failed" };
 }
 
 export async function fulfillEbookPaymentIntent(
