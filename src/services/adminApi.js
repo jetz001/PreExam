@@ -296,6 +296,28 @@ const adminApi = {
         const response = await api.delete(`/news/sources/${id}`);
         return response.data;
     },
+    getHeroTop5: async () => {
+        const response = await api.get('/news/hero-top5');
+        return response.data;
+    },
+    getHeroPortraits: async () => {
+        const response = await api.get('/admin/hero-portraits');
+        return response.data.data || [];
+    },
+    createHeroPortrait: async (payload) => {
+        const isForm = payload instanceof FormData;
+        const response = await api.post('/admin/hero-portraits', payload, isForm ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+        return response.data;
+    },
+    updateHeroPortrait: async (id, payload) => {
+        const isForm = payload instanceof FormData;
+        const response = await api.put(`/admin/hero-portraits/${id}`, payload, isForm ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+        return response.data;
+    },
+    deleteHeroPortrait: async (id) => {
+        const response = await api.delete(`/admin/hero-portraits/${id}`);
+        return response.data;
+    },
 
     // Inbox & Reports
     // Inbox & Reports

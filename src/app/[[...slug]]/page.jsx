@@ -65,6 +65,7 @@ export function generateStaticParams() {
     { slug: ['arcade', 'space-quiz'] },
     { slug: ['admin', 'arcade'] },
     { slug: ['pricing'] },
+    { slug: ['shop'] },
     { slug: ['contact'] },
     { slug: ['policy'] },
     { slug: ['faq'] },

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
+import HeroPortraitsTab from './HeroPortraitsTab';
 
 const inputClass =
     'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
@@ -250,6 +251,20 @@ const NewsManager = () => {
                             <Briefcase size={15} />
                             <span>Government Jobs</span>
                         </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'hero'}
+                            onClick={() => setActiveTab('hero')}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                                activeTab === 'hero'
+                                    ? 'bg-white text-indigo-700 shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <ImageIcon size={15} />
+                            <span>Hero Portraits</span>
+                        </button>
                     </div>
 
                     <button
@@ -273,6 +288,10 @@ const NewsManager = () => {
                 </div>
             </div>
 
+            {activeTab === 'hero' ? (
+                <HeroPortraitsTab />
+            ) : (
+                <>
             {/* Quick Sources Panel */}
             <div className="rounded-2xl bg-white/90 backdrop-blur-sm p-5 border border-slate-200/80 shadow-sm space-y-3">
                 <div className="flex flex-wrap justify-between items-center gap-2">
@@ -855,6 +874,8 @@ const NewsManager = () => {
                     </table>
                 </div>
             </div>
+                </>
+            )}
         </div>
     );
 };

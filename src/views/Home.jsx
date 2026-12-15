@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion, useScroll } from 'framer-motion';
 import {
   FileCheck2,
   BookOpenCheck,
@@ -8,6 +9,7 @@ import {
   Gamepad2,
   Sparkles,
   ArrowRight,
+  ChevronDown,
   ChevronRight,
   BookOpen,
   MessageSquare,
@@ -17,6 +19,11 @@ import {
 import HomeNavbar from '../components/HomeNavbar';
 import BrandLogo from '../components/common/BrandLogo';
 import PreExamBgCanvas from '../components/common/PreExamBgCanvas';
+import AgencyNewsHeroCarousel from '../components/home/AgencyNewsHeroCarousel';
+import ShopHeroSection from '../components/home/ShopHeroSection';
+import SubjectSpotlightSection from '../components/home/SubjectSpotlightSection';
+import ArenaArcadeSection from '../components/home/ArenaArcadeSection';
+import FinalCtaFooterSection from '../components/home/FinalCtaFooterSection';
 import publicService from '../services/publicService';
 
 function HeroBrandEmblem() {
@@ -67,6 +74,7 @@ const DISCOVERY_LINKS = [
 
 const Home = () => {
   const [ready, setReady] = useState(false);
+  const { scrollYProgress } = useScroll();
   const [soloHover, setSoloHover] = useState(false);
   const [groupHover, setGroupHover] = useState(false);
   const [arcadeHover, setArcadeHover] = useState(false);
@@ -230,18 +238,40 @@ const Home = () => {
       <div
         style={{
           minHeight: '100vh',
-          background: 'radial-gradient(circle at top center, #5b21b6 0%, #46178f 55%, #2e0f63 100%)',
+          background: 'radial-gradient(circle at top center, #5b21b6 0%, #46178f 42%, #1e0b4b 100%)',
           position: 'relative',
-          overflow: 'hidden',
+          overflowX: 'hidden',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
           fontFamily: "'Sarabun', 'Nunito', sans-serif",
-          padding: '28px 16px 40px',
         }}
       >
         <HomeNavbar />
+
+        {/* Smooth Top Scroll Progress Bar */}
+        <motion.div
+          aria-hidden="true"
+          style={{
+            scaleX: scrollYProgress,
+            transformOrigin: '0% 50%',
+            background: 'linear-gradient(90deg, #F8E852 0%, #FC6A4B 50%, #205CFA 100%)',
+          }}
+          className="fixed top-0 left-0 right-0 z-50 h-1 pointer-events-none"
+        />
+
+        <div
+          style={{
+            minHeight: '100vh',
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '72px 16px 28px',
+            position: 'relative',
+          }}
+        >
 
         {/* ── Interactive GLSL Liquid Aurora & Soft Bokeh Background (.js WebGL) ── */}
         <PreExamBgCanvas hoverMode={activeHoverMode} />
@@ -360,7 +390,7 @@ const Home = () => {
                   <div>
                     <div
                       style={{
-                        fontSize: '1.45rem',
+                        fontSize: 'clamp(1.8rem, 3vw, 2.25rem)',
                         fontWeight: 900,
                         color: '#fff',
                         lineHeight: 1.15,
@@ -368,9 +398,6 @@ const Home = () => {
                       }}
                     >
                       สอบเดี่ยว
-                    </div>
-                    <div style={{ fontSize: '0.84rem', color: 'rgba(255,255,255,0.85)', marginTop: 4, fontWeight: 600 }}>
-                      Solo · ซ้อมทำข้อสอบคนเดียวพร้อมเฉลยละเอียด
                     </div>
                   </div>
                 </div>
@@ -441,7 +468,7 @@ const Home = () => {
                   <div>
                     <div
                       style={{
-                        fontSize: '1.45rem',
+                        fontSize: 'clamp(1.8rem, 3vw, 2.25rem)',
                         fontWeight: 900,
                         color: '#fff',
                         lineHeight: 1.15,
@@ -449,9 +476,6 @@ const Home = () => {
                       }}
                     >
                       สอบกลุ่ม
-                    </div>
-                    <div style={{ fontSize: '0.84rem', color: 'rgba(255,255,255,0.85)', marginTop: 4, fontWeight: 600 }}>
-                      Lobby · แข่งขันแบบเรียลไทม์พร้อมเพื่อน
                     </div>
                   </div>
                 </div>
@@ -521,7 +545,7 @@ const Home = () => {
                   <div>
                     <div
                       style={{
-                        fontSize: '1.45rem',
+                        fontSize: 'clamp(1.8rem, 3vw, 2.25rem)',
                         fontWeight: 900,
                         color: '#fff',
                         lineHeight: 1.15,
@@ -530,17 +554,6 @@ const Home = () => {
                       }}
                     >
                       อาเขต
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.84rem',
-                        color: 'rgba(255,255,255,0.9)',
-                        marginTop: 4,
-                        fontWeight: 600,
-                        textShadow: '0 1px 4px rgba(124,45,18,0.28)',
-                      }}
-                    >
-                      Arcade · มินิเกมทบทวนความรู้สุดสนุก
                     </div>
                   </div>
                 </div>
@@ -609,8 +622,40 @@ const Home = () => {
                 </Link>
               ))}
             </div>
+
+            {/* Scroll Cue to Section 1 */}
+            <div className="mt-6 flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById('section-agency-news')
+                    ?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs sm:text-sm font-extrabold text-white/90 backdrop-blur-md transition-all hover:bg-white/20 hover:text-white cursor-pointer"
+              >
+                <span>ข่าวเปิดรับสมัครราชการ</span>
+                <ChevronDown size={16} className="animate-bounce" />
+              </button>
+            </div>
           </div>
         </div>
+        </div>
+
+        {/* Section 1: Agency News Hero Carousel */}
+        <AgencyNewsHeroCarousel />
+
+        {/* Section 2: Official Shop Hero Showcase */}
+        <ShopHeroSection />
+
+        {/* Section 3: 4 Core Subjects */}
+        <SubjectSpotlightSection />
+
+        {/* Section 4: Live Group Arena & Arcade */}
+        <ArenaArcadeSection />
+
+        {/* Section 5: Final CTA & Footer */}
+        <FinalCtaFooterSection />
       </div>
     </>
   );

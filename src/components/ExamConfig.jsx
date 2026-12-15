@@ -179,13 +179,13 @@ export default function ExamConfig({ onStart }) {
                 }
                 .ec-card {
                     position: relative; z-index: 10;
-                    width: 100%; max-width: 540px;
+                    width: 100%; max-width: 680px;
                     animation: ecSlideUp 0.5s ease both;
                 }
                 .ec-title {
                     font-family: 'Nunito','Sarabun',sans-serif;
                     font-weight: 900;
-                    font-size: clamp(1.85rem, 6.5vw, 2.75rem);
+                    font-size: clamp(2.25rem, 6.5vw, 3.35rem);
                     color: #fff;
                     text-align: center;
                     letter-spacing: -0.8px;
@@ -193,8 +193,8 @@ export default function ExamConfig({ onStart }) {
                     animation: ecBounce 3s ease-in-out infinite;
                 }
                 .ec-mode-card {
-                    border-radius: 22px;
-                    padding: 20px 12px;
+                    border-radius: 24px;
+                    padding: 28px 16px;
                     cursor: pointer;
                     border: 2.5px solid rgba(255,255,255,0.22);
                     transition: transform 0.16s cubic-bezier(0.175, 0.885, 0.32, 1.275), filter 0.16s, border-color 0.16s, box-shadow 0.16s;
@@ -227,10 +227,10 @@ export default function ExamConfig({ onStart }) {
                     transform: scale(1.15);
                 }
                 .ec-amount-btn {
-                    min-width: 58px; height: 44px;
-                    padding: 0 14px;
-                    border-radius: 14px;
-                    font-weight: 800; font-size: 1rem;
+                    min-width: 74px; height: 54px;
+                    padding: 0 18px;
+                    border-radius: 16px;
+                    font-weight: 800; font-size: 1.25rem;
                     border: 2px solid rgba(255,255,255,0.28);
                     background: rgba(255,255,255,0.12);
                     backdrop-filter: blur(8px);
@@ -248,13 +248,13 @@ export default function ExamConfig({ onStart }) {
                 .ec-amount-btn:hover:not(.active) { background: rgba(255,255,255,0.22); color: #fff; }
                 .ec-start-btn {
                     width: 100%;
-                    padding: 18px 20px;
-                    border-radius: 20px;
+                    padding: 20px 24px;
+                    border-radius: 22px;
                     border: none;
                     background: linear-gradient(135deg,#fde047 0%,#ffcc00 45%,#f59e0b 100%);
                     color: #1a0533;
                     font-weight: 900;
-                    font-size: 1.2rem;
+                    font-size: 1.4rem;
                     font-family: 'Nunito','Sarabun',sans-serif;
                     cursor: pointer;
                     box-shadow: 0 8px 32px rgba(255,200,0,0.45);
@@ -352,30 +352,25 @@ export default function ExamConfig({ onStart }) {
 
                 <div className="ec-card min-w-0">
                     {/* Hero BrandLogo + Title */}
-                    <div className="flex flex-col items-center text-center mb-6">
+                    <div className="flex flex-col items-center text-center mb-7">
                         <div className="mb-4">
                             <BrandLogo
                                 variant="glass"
                                 size="md"
                                 badge="SOLO"
-                                subtitle="สนามฝึกทำข้อสอบเดี่ยว"
                             />
                         </div>
 
                         <div className="flex items-center justify-center gap-3 flex-wrap">
-                            <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400/25 to-fuchsia-500/25 backdrop-blur-md border border-white/30 flex items-center justify-center text-amber-300 shadow-[0_0_24px_rgba(253,224,71,0.3)] shrink-0">
-                                <Target size={24} aria-hidden="true" />
+                            <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/25 to-fuchsia-500/25 backdrop-blur-md border border-white/30 flex items-center justify-center text-amber-300 shadow-[0_0_24px_rgba(253,224,71,0.3)] shrink-0">
+                                <Target size={28} aria-hidden="true" />
                             </span>
                             <h1 className="ec-title m-0">เลือกโหมดสอบ</h1>
                         </div>
-
-                        <p className="mt-2 text-sm sm:text-base font-bold text-white/80 tracking-wide">
-                            Solo Exam — ทำคนเดียว ได้ทุกที่ ทุกเวลา
-                        </p>
                     </div>
 
                     {/* Mode selector */}
-                    <div className="grid grid-cols-2 gap-3 mb-5">
+                    <div className="grid grid-cols-2 gap-4 mb-6">
                         {MODE_OPTIONS.map((m) => {
                             const IconComp = m.Icon;
                             const isActive = mode === m.id;
@@ -398,14 +393,11 @@ export default function ExamConfig({ onStart }) {
                                             <Check size={14} strokeWidth={3} />
                                         </span>
                                     )}
-                                    <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/35 flex items-center justify-center mx-auto mb-2.5 text-white shadow-inner">
-                                        <IconComp size={26} aria-hidden="true" />
+                                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 backdrop-blur-md border border-white/35 flex items-center justify-center mx-auto mb-3 text-white shadow-inner">
+                                        <IconComp size={32} aria-hidden="true" />
                                     </span>
-                                    <div className="font-black text-sm sm:text-base text-white font-['Nunito','Sarabun',sans-serif] leading-snug">
+                                    <div className="font-black text-xl sm:text-2xl text-white font-['Nunito','Sarabun',sans-serif] leading-snug">
                                         {m.label}
-                                    </div>
-                                    <div className="text-[11px] sm:text-xs text-white/90 mt-1 font-semibold">
-                                        {m.sub}
                                     </div>
                                 </button>
                             );
@@ -414,11 +406,11 @@ export default function ExamConfig({ onStart }) {
 
                     {/* Question amount or Exam Set Selector depending on mode */}
                     {mode !== 'simulation' ? (
-                        <div className="mb-5">
-                            <div className="text-center mb-2.5 text-white/80 text-xs font-extrabold tracking-widest uppercase">
+                        <div className="mb-6">
+                            <div className="text-center mb-3 text-white/85 text-sm sm:text-base font-extrabold tracking-widest uppercase">
                                 จำนวนข้อ
                             </div>
-                            <div className="flex flex-wrap gap-2 justify-center" role="group" aria-label="เลือกจำนวนข้อ">
+                            <div className="flex flex-wrap gap-3 justify-center" role="group" aria-label="เลือกจำนวนข้อ">
                                 {QUICK_AMOUNTS.map(n => (
                                     <button
                                         key={n}
@@ -433,10 +425,10 @@ export default function ExamConfig({ onStart }) {
                             </div>
                         </div>
                     ) : (
-                        <div className="mb-5">
+                        <div className="mb-6">
                             <label
                                 htmlFor="simulation-exam-set"
-                                className="block text-center mb-2.5 text-white/80 text-xs font-extrabold tracking-widest uppercase"
+                                className="block text-center mb-3 text-white/85 text-sm sm:text-base font-extrabold tracking-widest uppercase"
                             >
                                 เลือกชุดข้อสอบ
                             </label>
@@ -446,7 +438,7 @@ export default function ExamConfig({ onStart }) {
                                 value={config.exam_set}
                                 onChange={handleChange}
                                 aria-label="เลือกชุดข้อสอบ"
-                                className="ec-adv-select w-full py-3.5 px-4 rounded-2xl bg-white/15 backdrop-blur-md text-white text-sm sm:text-base font-bold"
+                                className="ec-adv-select w-full py-4 px-5 rounded-2xl bg-white/15 backdrop-blur-md text-white text-base sm:text-lg font-bold"
                             >
                                 <option value="">-- กรุณาเลือกชุดข้อสอบ --</option>
                                 {examSetsMeta.map((s, i) => (
@@ -459,10 +451,10 @@ export default function ExamConfig({ onStart }) {
                     )}
 
                     {/* Animation toggle */}
-                    <div className="flex justify-center mb-4">
+                    <div className="flex justify-center mb-5">
                         <label
                             htmlFor="anim-toggle"
-                            className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-bold cursor-pointer hover:bg-white/15 transition-colors"
+                            className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-white text-sm sm:text-base font-bold cursor-pointer hover:bg-white/15 transition-colors"
                         >
                             <input
                                 type="checkbox"
@@ -471,7 +463,7 @@ export default function ExamConfig({ onStart }) {
                                 onChange={(e) => setDisableAnimation(!e.target.checked)}
                                 className="w-4 h-4 accent-[#ffcc00] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                             />
-                            <Sparkles size={15} className="text-amber-300 shrink-0" aria-hidden="true" />
+                            <Sparkles size={16} className="text-amber-300 shrink-0" aria-hidden="true" />
                             <span>เปิดใช้งานแอนิเมชันตอนตอบ</span>
                         </label>
                     </div>
@@ -490,10 +482,10 @@ export default function ExamConfig({ onStart }) {
                             </>
                         ) : (
                             <>
-                                <Rocket size={21} className="shrink-0" aria-hidden="true" />
+                                <Rocket size={24} className="shrink-0" aria-hidden="true" />
                                 <span>เริ่มสอบเลย!</span>
                                 {mode !== 'simulation' && (
-                                    <span className="opacity-75 text-sm sm:text-base font-extrabold">
+                                    <span className="opacity-75 text-base sm:text-lg font-extrabold">
                                         ({quickAmount} ข้อ)
                                     </span>
                                 )}
@@ -506,7 +498,7 @@ export default function ExamConfig({ onStart }) {
                         <button
                             type="button"
                             aria-expanded={showAdvanced}
-                            className="w-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/25 text-white/90 hover:text-white rounded-2xl py-3 px-4 font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            className="w-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/25 text-white/90 hover:text-white rounded-2xl py-3.5 px-4 font-bold text-base transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                             onClick={() => setShowAdvanced(v => !v)}
                         >
                             {showAdvanced ? (

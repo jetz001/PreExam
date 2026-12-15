@@ -3575,6 +3575,208 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
           }
         }
 
+        // /api/news/hero-top5 (Automated non-expired Top 5 agencies + paired hero portraits)
+        if (url.pathname === "/api/news/hero-top5" && request.method === "GET") {
+            try {
+                await ensureHeroPortraitsTable(env.DB);
+                const now = new Date();
+                const { results } = await env.DB.prepare(
+                    "SELECT * FROM news WHERE category = ? AND (status IS NULL OR status != ?) ORDER BY created_at DESC LIMIT 200"
+                ).bind("งานราชการ", "expired").all();
+
+                const deptMap = new Map<string, any>();
+                for (const r of (results || []) as any[]) {
+                    const endDate = parseThaiDeadline(r.application_end || "");
+                    if (endDate && endDate < now) continue;
+
+                    const metadata = r.metadata ? JSON.parse(r.metadata) : {};
+                    const ministry = metadata.ministry || "ส่วนราชการ";
+                    const department = metadata.department || r.agency || "ไม่ระบุกรม";
+                    let jobCount = metadata.vacancy_count ? parseInt(metadata.vacancy_count, 10) : 1;
+                    if (isNaN(jobCount) || jobCount <= 0) jobCount = 1;
+                    const jobDate = metadata.published_date || r.created_at || new Date().toISOString();
+                    const positionType = metadata.position_type || r.recruitment_type || "";
+
+                    const key = `${ministry}::${department}`;
+                    const existing = deptMap.get(key);
+                    if (!existing) {
+                        deptMap.set(key, {
+                            department,
+                            ministry,
+                            count: jobCount,
+                            lastUpdated: jobDate,
+                            positionType,
+                            applicationEnd: r.application_end || null,
+                        });
+                    } else {
+                        existing.count += jobCount;
+                        if (new Date(jobDate).getTime() > new Date(existing.lastUpdated).getTime()) {
+                            existing.lastUpdated = jobDate;
+                            if (positionType) existing.positionType = positionType;
+                            if (r.application_end) existing.applicationEnd = r.application_end;
+                        }
+                    }
+                }
+
+                const top5 = Array.from(deptMap.values())
+                    .sort((a, b) => {
+                        if (b.count !== a.count) return b.count - a.count;
+                        return new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime();
+                    })
+                    .slice(0, 5);
+
+                const { results: portraitRows } = await env.DB.prepare(
+                    "SELECT * FROM hero_portraits WHERE is_active = 1 ORDER BY sort_order ASC, created_at ASC"
+                ).all();
+                const portraits = (portraitRows || []) as any[];
+                const usedIds = new Set<string>();
+
+                const paired = top5.map((ag, idx) => {
+                    const text = `${ag.ministry} ${ag.department} ${ag.positionType}`;
+                    let match = portraits.find(
+                        (p) => !usedIds.has(p.id) && p.ministry_tag && new RegExp(p.ministry_tag, "i").test(text)
+                    );
+                    if (!match) {
+                        match = portraits.find((p) => !usedIds.has(p.id)) || portraits[idx % Math.max(portraits.length, 1)];
+                    }
+                    if (match?.id) usedIds.add(match.id);
+                    return {
+                        ...ag,
+                        portrait_url: match?.image_url || null,
+                        portrait_id: match?.id || null,
+                    };
+                });
+
+                return json({ success: true, data: paired, portraits });
+            } catch (e) {
+                return json({ success: false, data: [], portraits: [], message: String(e) }, { status: 500 });
+            }
+        }
+
+        // Admin Hero Portraits CRUD
+        if (url.pathname === "/api/admin/hero-portraits" && request.method === "GET") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureHeroPortraitsTable(env.DB);
+            const { results } = await env.DB.prepare(
+                "SELECT * FROM hero_portraits ORDER BY sort_order ASC, created_at ASC"
+            ).all();
+            return json({ success: true, data: results || [] });
+        }
+
+        if (url.pathname === "/api/admin/hero-portraits" && request.method === "POST") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureHeroPortraitsTable(env.DB);
+
+            let label = "";
+            let ministry_tag = "";
+            let image_url = "";
+            let sort_order = 0;
+            let is_active = 1;
+
+            const contentType = request.headers.get("content-type") || "";
+            if (contentType.includes("multipart/form-data")) {
+                const form = await request.formData();
+                label = String(form.get("label") || "").trim();
+                ministry_tag = String(form.get("ministry_tag") || "").trim();
+                sort_order = parseInt(String(form.get("sort_order") || "0"), 10) || 0;
+                is_active = String(form.get("is_active") ?? "1") === "0" ? 0 : 1;
+                const file = form.get("file") as File | null;
+                if (file && file.size > 0) {
+                    const ext = (file.name.split(".").pop() || "png").toLowerCase();
+                    const key = `hero-portraits/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+                    await env.BUCKET.put(key, await file.arrayBuffer(), {
+                        httpMetadata: { contentType: file.type || "image/png" },
+                    });
+                    image_url = `/api/media/${key}`;
+                } else {
+                    image_url = String(form.get("image_url") || "").trim();
+                }
+            } else {
+                const body = await readJson(request);
+                label = String(body?.label || "").trim();
+                ministry_tag = String(body?.ministry_tag || "").trim();
+                image_url = String(body?.image_url || "").trim();
+                sort_order = parseInt(String(body?.sort_order || "0"), 10) || 0;
+                is_active = body?.is_active === 0 || body?.is_active === false ? 0 : 1;
+            }
+
+            if (!image_url) {
+                return json({ success: false, message: "image_url or file is required" }, { status: 400 });
+            }
+
+            const id = "hp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+                "INSERT INTO hero_portraits (id, label, ministry_tag, image_url, is_active, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            ).bind(id, label || "ข้าราชการหญิง", ministry_tag, image_url, is_active, sort_order, now, now).run();
+
+            return json({
+                success: true,
+                data: { id, label: label || "ข้าราชการหญิง", ministry_tag, image_url, is_active, sort_order, created_at: now, updated_at: now },
+            });
+        }
+
+        const heroPortraitMatch = url.pathname.match(/^\/api\/admin\/hero-portraits\/([a-zA-Z0-9_-]+)$/);
+        if (heroPortraitMatch && request.method === "PUT") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureHeroPortraitsTable(env.DB);
+            const id = heroPortraitMatch[1];
+            const existing = await env.DB.prepare("SELECT * FROM hero_portraits WHERE id = ?").bind(id).first<any>();
+            if (!existing) return json({ success: false, message: "Not found" }, { status: 404 });
+
+            let label = existing.label;
+            let ministry_tag = existing.ministry_tag || "";
+            let image_url = existing.image_url;
+            let sort_order = existing.sort_order ?? 0;
+            let is_active = existing.is_active ?? 1;
+
+            const contentType = request.headers.get("content-type") || "";
+            if (contentType.includes("multipart/form-data")) {
+                const form = await request.formData();
+                if (form.has("label")) label = String(form.get("label") || "").trim();
+                if (form.has("ministry_tag")) ministry_tag = String(form.get("ministry_tag") || "").trim();
+                if (form.has("sort_order")) sort_order = parseInt(String(form.get("sort_order") || "0"), 10) || 0;
+                if (form.has("is_active")) is_active = String(form.get("is_active")) === "0" ? 0 : 1;
+                const file = form.get("file") as File | null;
+                if (file && file.size > 0) {
+                    const ext = (file.name.split(".").pop() || "png").toLowerCase();
+                    const key = `hero-portraits/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+                    await env.BUCKET.put(key, await file.arrayBuffer(), {
+                        httpMetadata: { contentType: file.type || "image/png" },
+                    });
+                    image_url = `/api/media/${key}`;
+                } else if (form.has("image_url") && String(form.get("image_url") || "").trim()) {
+                    image_url = String(form.get("image_url")).trim();
+                }
+            } else {
+                const body = await readJson(request);
+                if (body?.label !== undefined) label = String(body.label).trim();
+                if (body?.ministry_tag !== undefined) ministry_tag = String(body.ministry_tag).trim();
+                if (body?.image_url !== undefined && String(body.image_url).trim()) image_url = String(body.image_url).trim();
+                if (body?.sort_order !== undefined) sort_order = parseInt(String(body.sort_order), 10) || 0;
+                if (body?.is_active !== undefined) is_active = body.is_active === 0 || body.is_active === false ? 0 : 1;
+            }
+
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+                "UPDATE hero_portraits SET label = ?, ministry_tag = ?, image_url = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?"
+            ).bind(label, ministry_tag, image_url, is_active, sort_order, now, id).run();
+
+            return json({ success: true, data: { id, label, ministry_tag, image_url, is_active, sort_order, updated_at: now } });
+        }
+
+        if (heroPortraitMatch && request.method === "DELETE") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureHeroPortraitsTable(env.DB);
+            const id = heroPortraitMatch[1];
+            await env.DB.prepare("DELETE FROM hero_portraits WHERE id = ?").bind(id).run();
+            return json({ success: true, message: "Deleted" });
+        }
+
         // /api/news/popular-keywords
         if (url.pathname === "/api/news/popular-keywords" && request.method === "GET") {
             return json({ success: true, data: [] });
@@ -5356,6 +5558,67 @@ if (url.pathname === "/api/legal/policy") {
     await cleanupExpiredPremium(env);
   }
 };
+
+function parseThaiDeadline(dateStr: string) {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+        const iso = new Date(trimmed);
+        if (!Number.isNaN(iso.getTime())) {
+            iso.setHours(23, 59, 59, 999);
+            return iso;
+        }
+    }
+    const parts = trimmed.split(/\s+/);
+    if (parts.length < 3) return null;
+    const day = parseInt(parts[0], 10);
+    const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+    const monthIndex = months.findIndex((m) => parts[1].includes(m));
+    if (monthIndex === -1 || Number.isNaN(day)) return null;
+    let year = parseInt(parts[2], 10);
+    if (Number.isNaN(year)) return null;
+    if (year > 2500) year -= 543;
+
+    const d = new Date();
+    d.setFullYear(year, monthIndex, day);
+    d.setHours(23, 59, 59, 999);
+    return d;
+}
+
+let heroPortraitsTableReady = false;
+async function ensureHeroPortraitsTable(db: D1Database) {
+    if (heroPortraitsTableReady) return;
+    await db.prepare(
+        `CREATE TABLE IF NOT EXISTS hero_portraits (
+            id TEXT PRIMARY KEY,
+            label TEXT,
+            ministry_tag TEXT,
+            image_url TEXT NOT NULL,
+            is_active INTEGER DEFAULT 1,
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT,
+            updated_at TEXT
+        )`
+    ).run();
+
+    const row = await db.prepare("SELECT COUNT(*) as cnt FROM hero_portraits").first<{ cnt: number }>();
+    if (!row || Number(row.cnt) === 0) {
+        const now = new Date().toISOString();
+        const defaults = [
+            { id: "hp_default_1", label: "ข้าราชการหญิง สูทกรมท่า", ministry_tag: "คลัง|สรรพสามิต|บัญชีกลาง", image_url: "/images/hero/officer-female-3.png", sort_order: 1 },
+            { id: "hp_default_2", label: "ข้าราชการหญิง ชุดกากี 1", ministry_tag: "ข้าราชการ", image_url: "/images/hero/officer-uniform.png", sort_order: 2 },
+            { id: "hp_default_3", label: "เจ้าหน้าที่หญิง เบลเซอร์ครีม 1", ministry_tag: "มหาวิทยาลัย|ศึกษา|สาธารณสุข", image_url: "/images/hero/officer-specialist.png", sort_order: 3 },
+            { id: "hp_default_4", label: "ข้าราชการหญิง ชุดกากี 2", ministry_tag: "", image_url: "/images/hero/officer-female-4.png", sort_order: 4 },
+            { id: "hp_default_5", label: "เจ้าหน้าที่หญิง เบลเซอร์ครีม 2", ministry_tag: "", image_url: "/images/hero/officer-female-5.png", sort_order: 5 },
+        ];
+        for (const d of defaults) {
+            await db.prepare(
+                "INSERT OR IGNORE INTO hero_portraits (id, label, ministry_tag, image_url, is_active, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)"
+            ).bind(d.id, d.label, d.ministry_tag, d.image_url, d.sort_order, now, now).run();
+        }
+    }
+    heroPortraitsTableReady = true;
+}
 
 async function cleanupExpiredJobs(env: Env) {
     // Helper to parse Thai date e.g. "15 มิ.ย. 2569"

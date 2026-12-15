@@ -1,0 +1,404 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Check,
+  Edit,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import adminApi from '../../services/adminApi';
+
+const inputClass =
+  'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
+
+export default function HeroPortraitsTab() {
+  const queryClient = useQueryClient();
+  const [editingItem, setEditingItem] = useState(null);
+  const [label, setLabel] = useState('');
+  const [ministryTag, setMinistryTag] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [sortOrder, setSortOrder] = useState(0);
+  const [selectedFile, setSelectedFile] = useState(null);
+
+  const { data: portraits = [], isLoading: loadingPortraits } = useQuery({
+    queryKey: ['hero_portraits'],
+    queryFn: adminApi.getHeroPortraits,
+  });
+
+  const {
+    data: top5Res,
+    isLoading: loadingTop5,
+    refetch: refetchTop5,
+  } = useQuery({
+    queryKey: ['hero_top5_preview'],
+    queryFn: adminApi.getHeroTop5,
+  });
+
+  const top5List = top5Res?.data || [];
+
+  const resetForm = () => {
+    setEditingItem(null);
+    setLabel('');
+    setMinistryTag('');
+    setImageUrl('');
+    setSortOrder(0);
+    setSelectedFile(null);
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        fd.append('label', label || 'ข้าราชการหญิง');
+        fd.append('ministry_tag', ministryTag);
+        fd.append('sort_order', String(sortOrder || 0));
+        fd.append('is_active', editingItem ? String(editingItem.is_active ?? 1) : '1');
+        return editingItem
+          ? adminApi.updateHeroPortrait(editingItem.id, fd)
+          : adminApi.createHeroPortrait(fd);
+      }
+
+      const payload = {
+        label: label || 'ข้าราชการหญิง',
+        ministry_tag: ministryTag,
+        image_url: imageUrl,
+        sort_order: Number(sortOrder) || 0,
+        is_active: editingItem ? editingItem.is_active ?? 1 : 1,
+      };
+      return editingItem
+        ? adminApi.updateHeroPortrait(editingItem.id, payload)
+        : adminApi.createHeroPortrait(payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries(['hero_portraits']);
+      queryClient.invalidateQueries(['hero_top5_preview']);
+      toast.success(editingItem ? 'อัปเดตรูปฮีโร่แล้ว' : 'เพิ่มรูปฮีโร่สำเร็จ');
+      resetForm();
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'บันทึกรูปไม่สำเร็จ');
+    },
+  });
+
+  const toggleActiveMutation = useMutation({
+    mutationFn: (item) =>
+      adminApi.updateHeroPortrait(item.id, {
+        is_active: item.is_active ? 0 : 1,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries(['hero_portraits']);
+      queryClient.invalidateQueries(['hero_top5_preview']);
+      toast.success('อัปเดตสถานะแล้ว');
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id) => adminApi.deleteHeroPortrait(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries(['hero_portraits']);
+      queryClient.invalidateQueries(['hero_top5_preview']);
+      toast.success('ลบรูปเรียบร้อย');
+    },
+    onError: () => toast.error('ลบไม่สำเร็จ'),
+  });
+
+  const startEdit = (item) => {
+    setEditingItem(item);
+    setLabel(item.label || '');
+    setMinistryTag(item.ministry_tag || '');
+    setImageUrl(item.image_url || '');
+    setSortOrder(item.sort_order ?? 0);
+    setSelectedFile(null);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!selectedFile && !imageUrl.trim()) {
+      toast.error('กรุณาอัปโหลดไฟล์รูป หรือใส่ URL รูปภาพ');
+      return;
+    }
+    saveMutation.mutate();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Live Top 5 Automation Preview */}
+      <div className="rounded-2xl bg-white/90 backdrop-blur-sm p-5 border border-slate-200/80 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Users size={18} className="text-indigo-600" />
+              <span>ตัวอย่าง 5 อันดับหน่วยงานบนหน้าแรก (กรองงานไม่หมดอายุอัตโนมัติ)</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              ระบบคัดจากข่าวงานราชการที่ยังไม่หมดเขตรับสมัครและรับอัตราว่างเยอะสุด 5 อันดับแรก
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => refetchTop5()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            <RefreshCw size={13} />
+            <span>รีเฟรช Top 5</span>
+          </button>
+        </div>
+
+        {loadingTop5 ? (
+          <div className="text-xs text-slate-500 py-4">กำลังโหลดอันดับ...</div>
+        ) : top5List.length === 0 ? (
+          <div className="text-xs text-slate-500 py-4">
+            ยังไม่มีงานราชการที่เปิดรับอยู่ในระบบ
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {top5List.map((ag, idx) => (
+              <div
+                key={`${ag.ministry}-${ag.department}-${idx}`}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/80 p-3"
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                    #{idx + 1}
+                  </span>
+                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                    {ag.count} อัตรา
+                  </span>
+                </div>
+
+                {ag.portrait_url && (
+                  <div className="my-2 flex h-28 items-center justify-center rounded-lg bg-white border border-slate-100 overflow-hidden">
+                    <img
+                      src={ag.portrait_url}
+                      alt={ag.department}
+                      className="h-full w-auto object-contain"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <div className="text-xs font-bold text-slate-900 line-clamp-1">
+                    {ag.department}
+                  </div>
+                  <div className="text-[11px] text-slate-500 line-clamp-1">
+                    {ag.ministry}
+                  </div>
+                  {ag.applicationEnd && (
+                    <div className="text-[11px] font-semibold text-rose-600 mt-1">
+                      ปิดรับ {ag.applicationEnd}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Portrait Form */}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-2xl bg-white/95 p-5 border border-slate-200/80 shadow-sm space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <ImageIcon size={18} className="text-indigo-600" />
+            <span>
+              {editingItem ? `แก้ไขรูป: ${editingItem.label}` : 'เพิ่มรูปข้าราชการหญิงใหม่'}
+            </span>
+          </h3>
+          {editingItem && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800"
+            >
+              <X size={14} />
+              <span>ยกเลิกแก้ไข</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              ชื่อรูป / ชุด
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น ข้าราชการหญิง ชุดกากี"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              แท็กกระทรวง/หน่วยงาน (ไม่บังคับ)
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น คลัง|สรรพสามิต|บัญชีกลาง"
+              value={ministryTag}
+              onChange={(e) => setMinistryTag(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              URL รูปภาพ (หรืออัปโหลดไฟล์)
+            </label>
+            <input
+              type="text"
+              placeholder="/images/hero/..."
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              ลำดับ (Sort Order)
+            </label>
+            <input
+              type="number"
+              value={sortOrder}
+              onChange={(e) => setSortOrder(Number(e.target.value) || 0)}
+              className={inputClass}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-4 py-2 text-xs font-bold text-indigo-700 cursor-pointer hover:bg-indigo-100/70">
+            <Upload size={15} />
+            <span>
+              {selectedFile
+                ? `เลือกไฟล์: ${selectedFile.name}`
+                : 'อัปโหลดไฟล์ PNG/JPG ขึ้น R2'}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-60"
+          >
+            {editingItem ? <Check size={16} /> : <Plus size={16} />}
+            <span>
+              {saveMutation.isPending
+                ? 'กำลังบันทึก...'
+                : editingItem
+                  ? 'บันทึกการแก้ไข'
+                  : 'เพิ่มรูปเข้าคลัง'}
+            </span>
+          </button>
+        </div>
+      </form>
+
+      {/* Portraits Pool Grid */}
+      <div className="rounded-2xl bg-white/90 p-5 border border-slate-200/80 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-bold text-slate-900">
+            คลังรูปฮีโร่ทั้งหมด ({portraits.length} รูป)
+          </h3>
+        </div>
+
+        {loadingPortraits ? (
+          <div className="text-sm text-slate-500 py-6">กำลังโหลดคลังรูป...</div>
+        ) : portraits.length === 0 ? (
+          <div className="text-sm text-slate-500 py-6">ยังไม่มีรูปในคลัง</div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {portraits.map((item) => (
+              <div
+                key={item.id}
+                className={`flex flex-col justify-between rounded-2xl border p-3 transition-all ${
+                  item.is_active
+                    ? 'border-slate-200 bg-white'
+                    : 'border-slate-200/60 bg-slate-100/70 opacity-60'
+                }`}
+              >
+                <div className="relative flex h-44 items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3">
+                  <img
+                    src={item.image_url}
+                    alt={item.label || 'Hero portrait'}
+                    className="h-full w-auto object-contain"
+                  />
+                  <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    #{item.sort_order ?? 0}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    {item.label || 'ไม่มีชื่อ'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {item.ministry_tag || 'ใช้ได้ทุกหน่วยงาน'}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleActiveMutation.mutate(item)}
+                    title={item.is_active ? 'ปิดการใช้งาน' : 'เปิดการใช้งาน'}
+                    className={`p-1.5 rounded-lg text-xs font-semibold ${
+                      item.is_active
+                        ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                        : 'text-slate-600 bg-slate-200 hover:bg-slate-300'
+                    }`}
+                  >
+                    {item.is_active ? <Eye size={14} /> : <EyeOff size={14} />}
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(item)}
+                      title="แก้ไข"
+                      className="p-1.5 rounded-lg text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+                    >
+                      <Edit size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('ต้องการลบรูปนี้ใช่ไหม?')) {
+                          deleteMutation.mutate(item.id);
+                        }
+                      }}
+                      title="ลบ"
+                      className="p-1.5 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

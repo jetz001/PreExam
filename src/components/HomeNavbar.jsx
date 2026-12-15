@@ -10,6 +10,7 @@ import {
   MessageSquare,
   BookOpen,
   Newspaper,
+  ShoppingBag,
   Crown,
   Mail,
   HelpCircle,
@@ -40,9 +41,10 @@ const NAV_LINKS = [
   { path: '/community',       label: 'ชุมชน',         color: '#22c55e', Icon: MessageSquare },
   { path: '/learning-center', label: 'ศูนย์เรียนรู้', color: '#f59e0b', Icon: BookOpen },
   { path: '/news',            label: 'ข่าวสอบ',       color: '#3b82f6', Icon: Newspaper },
+  { path: '/shop',            label: 'ร้านค้า',       color: '#fbbf24', Icon: ShoppingBag },
 ];
 
-const QUICK_NAV_PATHS = ['/exam', '/lobby', '/community', '/learning-center', '/news'];
+const QUICK_NAV_PATHS = ['/exam', '/lobby', '/community', '/learning-center', '/news', '/shop'];
 const QUICK_NAV_LINKS = NAV_LINKS.filter((item) => QUICK_NAV_PATHS.includes(item.path));
 
 const HELP_LINKS = [

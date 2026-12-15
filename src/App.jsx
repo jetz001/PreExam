@@ -66,6 +66,7 @@ import ExamResult from './views/ExamResult';
 import PaymentSuccess from './views/PaymentSuccess';
 import PaymentCancel from './views/PaymentCancel';
 import EbookCheckout from './views/EbookCheckout';
+import Shop from './views/Shop';
 // Business & Ads
 import BusinessLayout from './layouts/BusinessLayout';
 import BusinessRegister from './views/auth/BusinessRegister';
@@ -143,6 +144,7 @@ function App() {
         <Route path="/" element={<Home />} />
         <Route path="/ebook" element={<EbookCheckout />} />
         <Route path="/law-summary-2570" element={<EbookCheckout />} />
+        <Route path="/shop" element={<Shop />} />
         <Route path="/exam" element={<Exam />} />
         <Route path="/exam/result/:id" element={<ExamResult />} />
         <Route path="/arcade" element={<Arcade />} />
