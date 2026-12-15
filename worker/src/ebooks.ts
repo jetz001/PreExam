@@ -159,7 +159,7 @@ export async function sendEbookDeliveryEmail(
   const product = EBOOK_CATALOG[order.product_id];
   if (!product) return { sent: false, error: "unknown_product" };
 
-  if (!env.RESEND_API_KEY && !env.BREVO_API_KEY) {
+  if (!env.RESEND_API_KEY && !env.BREVO_API_KEY && !env.GMAIL_WEBHOOK_URL) {
     return { sent: false, error: "NO_EMAIL_PROVIDER_CONFIGURED" };
   }
 
@@ -260,6 +260,43 @@ export async function sendEbookDeliveryEmail(
       errors.push(`brevo_${res.status}: ${errText.slice(0, 180)}`);
     } catch (err: any) {
       errors.push(err?.message || "brevo_fetch_failed");
+    }
+  }
+
+  // Fallback 2: Google Apps Script Gmail Webhook (no custom domain needed)
+  if (env.GMAIL_WEBHOOK_URL) {
+    try {
+      const gasPayload: any = {
+        secret: env.GMAIL_WEBHOOK_SECRET || "",
+        to: order.buyer_email,
+        name: order.buyer_name,
+        subject,
+        htmlBody: html,
+      };
+      if (attachment) {
+        gasPayload.attachmentFilename = attachment.filename;
+        gasPayload.attachmentBase64 = attachment.contentBase64;
+        gasPayload.attachmentMimeType = "application/pdf";
+      }
+      const res = await fetch(env.GMAIL_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(gasPayload),
+      });
+      const txt = await res.text();
+      if (res.ok) {
+        try {
+          const parsed = JSON.parse(txt);
+          if (parsed?.ok) return { sent: true, provider: "gmail_apps_script" };
+          errors.push(`gas_err: ${parsed?.error || txt.slice(0, 150)}`);
+        } catch {
+          return { sent: true, provider: "gmail_apps_script" };
+        }
+      } else {
+        errors.push(`gas_${res.status}: ${txt.slice(0, 180)}`);
+      }
+    } catch (err: any) {
+      errors.push(err?.message || "gas_fetch_failed");
     }
   }
 
