@@ -322,6 +322,10 @@ const adminApi = {
         const response = await api.post('/admin/hero-portraits/generate', payload);
         return response.data;
     },
+    generateHeroPrompt: async (payload) => {
+        const response = await api.post('/admin/hero-portraits/prompt', payload);
+        return response.data;
+    },
 
     // Inbox & Reports
     // Inbox & Reports

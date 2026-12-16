@@ -116,6 +116,24 @@ export default function HeroPortraitsTab() {
     onError: () => toast.error('ลบไม่สำเร็จ'),
   });
 
+  const promptMutation = useMutation({
+    mutationFn: () =>
+      adminApi.generateHeroPrompt({
+        label: label.trim(),
+        ministry_tag: ministryTag.trim(),
+        hint: aiPrompt.trim() === DEFAULT_HERO_PROMPT ? '' : aiPrompt.trim().slice(0, 120),
+      }),
+    onSuccess: (res) => {
+      if (res?.prompt) {
+        setAiPrompt(res.prompt);
+        toast.success('สุ่ม & สร้าง Prompt ใหม่แล้ว (ท่าทางไม่ซ้ำ)');
+      }
+    },
+    onError: () => {
+      toast.error('สร้าง Prompt ไม่สำเร็จ');
+    },
+  });
+
   const generateMutation = useMutation({
     mutationFn: () =>
       adminApi.generateHeroPortrait({
@@ -312,13 +330,24 @@ export default function HeroPortraitsTab() {
               <label className="block text-xs font-semibold text-slate-600">
                 AI Prompt เริ่มต้น (แก้ไขเพิ่มเติมได้ก่อนกดเจนรูป)
               </label>
-              <button
-                type="button"
-                onClick={() => setAiPrompt(DEFAULT_HERO_PROMPT)}
-                className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
-              >
-                รีเซ็ตเป็นค่าเริ่มต้น
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => promptMutation.mutate()}
+                  disabled={promptMutation.isPending || generateMutation.isPending}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-fuchsia-600 hover:text-fuchsia-800 disabled:opacity-60"
+                >
+                  <Sparkles size={12} className={promptMutation.isPending ? 'animate-spin' : ''} />
+                  <span>{promptMutation.isPending ? 'กำลังคิด Prompt...' : 'เจน Prompt ใหม่ (สุ่มท่า)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiPrompt(DEFAULT_HERO_PROMPT)}
+                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                >
+                  รีเซ็ตเป็นค่าเริ่มต้น
+                </button>
+              </div>
             </div>
             <textarea
               rows={2}

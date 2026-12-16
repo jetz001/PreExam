@@ -3653,6 +3653,60 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             }
         }
 
+        // Admin Hero Portraits AI Prompt Generator (unique pose, Thai female officer, hourglass figure, pure white bg)
+        if (url.pathname === "/api/admin/hero-portraits/prompt" && request.method === "POST") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            const body = await readJson(request);
+            const label = String(body?.label || "").trim();
+            const ministryTag = String(body?.ministry_tag || "").trim();
+            const hint = String(body?.hint || "").trim();
+
+            const poses = [
+                "walking forward confidently in mid-stride while holding a neat document folder",
+                "standing in a slight three-quarter turn with one hand resting lightly on her hip and a warm smile",
+                "holding a sleek black tablet with both hands at chest level, looking warmly at the camera",
+                "standing gracefully with hands clasped in front, subtle welcoming head tilt",
+                "standing with one hand gesturing gently toward the side as if presenting, confident posture",
+                "holding a leather briefcase by her side with one hand and adjusting her blazer lapel with the other",
+                "standing upright in a poised editorial stance, arms relaxed neatly, bright friendly expression",
+                "leaning slightly forward in an approachable welcoming pose while holding a pen and notebook",
+                "standing in a dynamic diagonal angle, looking over her shoulder with a cheerful confident smile",
+                "holding an official hardcover law book against her side with one arm, poised stance",
+            ];
+            const randomPose = poses[Math.floor(Math.random() * poses.length)];
+            const contextHint = [label, ministryTag, hint].filter(Boolean).join(" | ");
+            const fallbackPrompt = `Full-body studio portrait of a pretty young Thai female government officer${contextHint ? ` (${contextHint})` : ""} with a graceful hourglass figure, wearing a smart tailored official Thai civil servant uniform, ${randomPose}, isolated on a pure clean white studio background, soft commercial studio lighting, sharp focus, photorealistic, no text, no watermark`;
+
+            if (env.AI) {
+                try {
+                    const aiRes: any = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+                        messages: [
+                            {
+                                role: "system",
+                                content:
+                                    "You write concise, photorealistic English image-generation prompts for FLUX.1-schnell. Output ONLY the single English prompt sentence, no quotes, no explanation. Always include: pretty young Thai female government officer, graceful hourglass figure, smart tailored official Thai civil servant uniform (translate any Thai agency/outfit clue naturally into English), the given pose, isolated on a pure clean white studio background, soft studio lighting, no text, no watermark.",
+                            },
+                            {
+                                role: "user",
+                                content: `Create a fresh full-body portrait prompt.\nAgency/Outfit clue (may be Thai): ${contextHint || "General Thai civil servant"}\nRequired unique pose: ${randomPose}`,
+                            },
+                        ],
+                        max_tokens: 140,
+                        temperature: 0.85,
+                    });
+                    const generated = String(aiRes?.response || "").trim().replace(/^["']|["']$/g, "");
+                    if (generated && generated.length > 35) {
+                        return json({ success: true, prompt: generated, provider: "cloudflare_llama" });
+                    }
+                } catch (err) {
+                    console.error("Prompt AI error:", err);
+                }
+            }
+
+            return json({ success: true, prompt: fallbackPrompt, provider: "template" });
+        }
+
         // Admin Hero Portraits AI Auto-Generate (Hugging Face -> Cloudflare Workers AI fallback) + R2 & D1
         if (url.pathname === "/api/admin/hero-portraits/generate" && request.method === "POST") {
             const auth = await requireAdmin(request, env);
