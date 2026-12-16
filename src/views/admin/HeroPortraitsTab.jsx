@@ -21,7 +21,7 @@ const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
 
 const DEFAULT_HERO_PROMPT =
-  'Full-body studio portrait of a friendly young Thai female government officer with a graceful hourglass figure wearing a smart tailored official Thai civil servant uniform, standing neatly with a confident warm smile, holding a sleek tablet, isolated on a pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark';
+  'Studio portrait of a pretty young Thai female government officer with a graceful hourglass figure wearing a smart tailored official Thai civil servant uniform, relaxed confident pose with subtle studio props, no background, isolated on a seamless pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark';
 
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();

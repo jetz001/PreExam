@@ -3319,6 +3319,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
               return {
                 ...r,
                 metadata,
+                image_url: r.image_url || metadata?.image_url || null,
                 summary: metadata?.summary || null,
                 is_featured: !!metadata?.is_featured,
                 recruitment_type: metadata?.recruitment_type || null,
@@ -3663,20 +3664,20 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const hint = String(body?.hint || "").trim();
 
             const poses = [
-                "walking forward confidently in mid-stride while holding a neat document folder",
-                "standing in a slight three-quarter turn with one hand resting lightly on her hip and a warm smile",
-                "holding a sleek black tablet with both hands at chest level, looking warmly at the camera",
-                "standing gracefully with hands clasped in front, subtle welcoming head tilt",
-                "standing with one hand gesturing gently toward the side as if presenting, confident posture",
-                "holding a leather briefcase by her side with one hand and adjusting her blazer lapel with the other",
-                "standing upright in a poised editorial stance, arms relaxed neatly, bright friendly expression",
-                "leaning slightly forward in an approachable welcoming pose while holding a pen and notebook",
-                "standing in a dynamic diagonal angle, looking over her shoulder with a cheerful confident smile",
-                "holding an official hardcover law book against her side with one arm, poised stance",
+                "walking forward confidently in mid-stride while holding a neat official document folder",
+                "sitting gracefully on a sleek modern minimalist studio stool, legs crossed neatly, holding a laptop on her lap with a warm confident smile",
+                "leaning casually and stylishly against a clean minimalist white podium with a stack of hardcover law books and a tablet",
+                "sitting poised on a contemporary white office chair, reviewing an open notebook with a pen and smiling toward the camera",
+                "standing in a slight three-quarter turn with one hand resting lightly on her hip and holding a leather briefcase",
+                "holding a ceramic coffee mug in one hand and a sleek tablet in the other, relaxed cheerful studio pose",
+                "standing gracefully with one hand gesturing lightly toward the side as if presenting, beside a neat rolling briefcase",
+                "adjusting her stylish thin-framed glasses with one hand while cradling an official legal binder in the other",
+                "standing in a dynamic diagonal angle, looking back slightly over her shoulder with a bright friendly smile",
+                "sitting casually on the edge of a clean minimalist studio block, holding an open exam guide book and smiling warmly",
             ];
             const randomPose = poses[Math.floor(Math.random() * poses.length)];
             const contextHint = [label, ministryTag, hint].filter(Boolean).join(" | ");
-            const fallbackPrompt = `Full-body studio portrait of a pretty young Thai female government officer${contextHint ? ` (${contextHint})` : ""} with a graceful hourglass figure, wearing a smart tailored official Thai civil servant uniform, ${randomPose}, isolated on a pure clean white studio background, soft commercial studio lighting, sharp focus, photorealistic, no text, no watermark`;
+            const fallbackPrompt = `Full-body studio portrait of a pretty young Thai female government officer${contextHint ? ` (${contextHint})` : ""} with a graceful hourglass figure, wearing a smart tailored official Thai civil servant uniform, ${randomPose}, no background, isolated on a seamless pure clean white studio background, soft commercial studio lighting, sharp focus, photorealistic, no text, no watermark`;
 
             if (env.AI) {
                 try {
@@ -3685,14 +3686,14 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                             {
                                 role: "system",
                                 content:
-                                    "You write concise, photorealistic English image-generation prompts for FLUX.1-schnell. Output ONLY the single English prompt sentence, no quotes, no explanation. Always include: pretty young Thai female government officer, graceful hourglass figure, smart tailored official Thai civil servant uniform (translate any Thai agency/outfit clue naturally into English), the given pose, isolated on a pure clean white studio background, soft studio lighting, no text, no watermark.",
+                                    "You write concise, photorealistic English image-generation prompts for FLUX.1-schnell. Output ONLY the single English prompt sentence, no quotes, no explanation. Always include: pretty young Thai female government officer, graceful hourglass figure, smart tailored official Thai civil servant uniform (translate any Thai agency/outfit clue naturally into English), the given varied pose/props (sitting, leaning, walking, or standing with props), no background, isolated on a seamless pure clean white studio background, soft studio lighting, no text, no watermark.",
                             },
                             {
                                 role: "user",
-                                content: `Create a fresh full-body portrait prompt.\nAgency/Outfit clue (may be Thai): ${contextHint || "General Thai civil servant"}\nRequired unique pose: ${randomPose}`,
+                                content: `Create a fresh studio portrait prompt.\nAgency/Outfit clue (may be Thai): ${contextHint || "General Thai civil servant"}\nRequired unique pose & props: ${randomPose}`,
                             },
                         ],
-                        max_tokens: 140,
+                        max_tokens: 150,
                         temperature: 0.85,
                     });
                     const generated = String(aiRes?.response || "").trim().replace(/^["']|["']$/g, "");
