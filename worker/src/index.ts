@@ -5621,26 +5621,11 @@ function cleanOcscHtml(rawHtml: string): string {
         .trim();
 }
 
-async function cacheOcscImageToR2(env: Env, imageUrl: string, prefix: string): Promise<string> {
-    if (!imageUrl || !env.BUCKET) return imageUrl;
-    const fullUrl = imageUrl.startsWith("http") ? imageUrl : `https://job.ocsc.go.th${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
-    try {
-        const res = await fetch(fullUrl, {
-            headers: {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            },
-        });
-        const ct = res.headers.get("content-type") || "";
-        if (!res.ok || !ct.startsWith("image/")) return fullUrl;
-        const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
-        const key = `news/${prefix}.${ext}`;
-        await env.BUCKET.put(key, await res.arrayBuffer(), {
-            httpMetadata: { contentType: ct.split(";")[0] },
-        });
-        return `/api/media/${key}`;
-    } catch {
-        return fullUrl;
-    }
+function normalizeOcscImageUrl(imageUrl: string): string {
+    if (!imageUrl) return "";
+    return imageUrl.startsWith("http")
+        ? imageUrl
+        : `https://job.ocsc.go.th${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
 }
 
 async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
@@ -5709,14 +5694,13 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                     existingLinks.add(externalLink);
 
                     const rawBanner = pr.banner || pr.image1 || pr.image2 || "";
-                    const cachedImageUrl = rawBanner
-                        ? await cacheOcscImageToR2(env, rawBanner, `ocsc-pr-${pr.id}`)
-                        : "";
+                    const imageUrl = normalizeOcscImageUrl(rawBanner);
 
                     const extraImages: string[] = [];
                     for (const k of ["image1", "image2", "image3", "image4", "image5"]) {
                         if (pr[k] && pr[k] !== rawBanner) {
-                            extraImages.push(await cacheOcscImageToR2(env, pr[k], `ocsc-pr-${pr.id}-${k}`));
+                            const norm = normalizeOcscImageUrl(pr[k]);
+                            if (norm) extraImages.push(norm);
                         }
                     }
 
@@ -5738,7 +5722,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                         application_start: pr.createDatePrint || pr.startDate || "",
                         application_end: pr.endDate || "",
                         metadata: {
-                            image_url: cachedImageUrl,
+                            image_url: imageUrl,
                             extra_images: extraImages,
                             source: "ocsc_pressrelease",
                             create_date_print: pr.createDatePrint || "",
