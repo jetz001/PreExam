@@ -295,6 +295,22 @@ const NewsDetail = () => {
                             </div>
                         )}
 
+                        {/* Extra Infographics / Gallery Images */}
+                        {Array.isArray(news.metadata?.extra_images) && news.metadata.extra_images.length > 0 && (
+                            <div className="space-y-4 mb-8">
+                                {news.metadata.extra_images.map((imgSrc, idx) => (
+                                    <div key={idx} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
+                                        <img
+                                            src={imgSrc}
+                                            alt={`${news.title} - ภาพประกอบ ${idx + 1}`}
+                                            className="w-full h-auto object-contain"
+                                            loading="lazy"
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
                         {/* External Links / PDF */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
                             {news.pdf_url && (

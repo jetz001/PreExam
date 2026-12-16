@@ -103,6 +103,7 @@ const parseNewsRow = (row: any) => {
   return {
     ...row,
     metadata,
+    image_url: row.image_url || metadata.image_url || null,
     summary: metadata.summary ?? null,
     is_featured: Boolean(metadata.is_featured),
     published_date: metadata.published_date ?? null,
