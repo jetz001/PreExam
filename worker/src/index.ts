@@ -3672,7 +3672,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     : "wearing smart Thai civil servant formal office uniform or tailored blazer";
             const finalPrompt =
                 customPrompt ||
-                `Full-body studio portrait of a friendly young Thai female government officer, ${outfitHint}, standing neatly with a confident warm smile, holding a sleek tablet, isolated on a pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark`;
+                `Full-body studio portrait of a friendly young Thai female government officer with a graceful hourglass figure, ${outfitHint}, standing neatly with a confident warm smile, holding a sleek tablet, isolated on a pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark`;
 
             let imgBytes: Uint8Array | null = null;
             let contentType = "image/jpeg";
