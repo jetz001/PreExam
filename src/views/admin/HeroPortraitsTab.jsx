@@ -20,6 +20,9 @@ import adminApi from '../../services/adminApi';
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
 
+const DEFAULT_HERO_PROMPT =
+  'Full-body studio portrait of a friendly young Thai female government officer wearing a smart official Thai civil servant uniform, standing neatly with a confident warm smile, holding a sleek tablet, isolated on a pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark';
+
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
   const [editingItem, setEditingItem] = useState(null);
@@ -28,6 +31,7 @@ export default function HeroPortraitsTab() {
   const [imageUrl, setImageUrl] = useState('');
   const [sortOrder, setSortOrder] = useState(0);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [aiPrompt, setAiPrompt] = useState(DEFAULT_HERO_PROMPT);
 
   const { data: portraits = [], isLoading: loadingPortraits } = useQuery({
     queryKey: ['hero_portraits'],
@@ -118,6 +122,7 @@ export default function HeroPortraitsTab() {
         label: label.trim() || 'ข้าราชการหญิง AI',
         ministry_tag: ministryTag.trim(),
         sort_order: Number(sortOrder) || 0,
+        prompt: aiPrompt.trim() || DEFAULT_HERO_PROMPT,
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries(['hero_portraits']);
@@ -300,6 +305,30 @@ export default function HeroPortraitsTab() {
             />
           </div>
         </div>
+
+        {!editingItem && (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-600">
+                AI Prompt เริ่มต้น (แก้ไขเพิ่มเติมได้ก่อนกดเจนรูป)
+              </label>
+              <button
+                type="button"
+                onClick={() => setAiPrompt(DEFAULT_HERO_PROMPT)}
+                className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+              >
+                รีเซ็ตเป็นค่าเริ่มต้น
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder={DEFAULT_HERO_PROMPT}
+              className={inputClass}
+            />
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-4 py-2 text-xs font-bold text-indigo-700 cursor-pointer hover:bg-indigo-100/70">
