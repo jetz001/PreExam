@@ -51,6 +51,8 @@ export type Env = {
   BREVO_FROM_EMAIL?: string;
   GMAIL_WEBHOOK_URL?: string;
   GMAIL_WEBHOOK_SECRET?: string;
+  HF_TOKEN?: string;
+  AI?: any;
 
   WRITER_API_KEY?: string;
   WRITER_BASE_URL?: string;

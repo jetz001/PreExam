@@ -318,6 +318,10 @@ const adminApi = {
         const response = await api.delete(`/admin/hero-portraits/${id}`);
         return response.data;
     },
+    generateHeroPortrait: async (payload) => {
+        const response = await api.post('/admin/hero-portraits/generate', payload);
+        return response.data;
+    },
 
     // Inbox & Reports
     // Inbox & Reports

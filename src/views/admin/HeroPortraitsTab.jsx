@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -109,6 +110,25 @@ export default function HeroPortraitsTab() {
       toast.success('ลบรูปเรียบร้อย');
     },
     onError: () => toast.error('ลบไม่สำเร็จ'),
+  });
+
+  const generateMutation = useMutation({
+    mutationFn: () =>
+      adminApi.generateHeroPortrait({
+        label: label.trim() || 'ข้าราชการหญิง AI',
+        ministry_tag: ministryTag.trim(),
+        sort_order: Number(sortOrder) || 0,
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries(['hero_portraits']);
+      queryClient.invalidateQueries(['hero_top5_preview']);
+      const via = res?.provider === 'huggingface_flux' ? 'Hugging Face FLUX' : 'Cloudflare AI';
+      toast.success(`เจนรูป (${via}) และอัปเข้า R2/D1 สำเร็จ!`);
+      resetForm();
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'เจนรูป AI ไม่สำเร็จ');
+    },
   });
 
   const startEdit = (item) => {
@@ -297,20 +317,38 @@ export default function HeroPortraitsTab() {
             />
           </label>
 
-          <button
-            type="submit"
-            disabled={saveMutation.isPending}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-60"
-          >
-            {editingItem ? <Check size={16} /> : <Plus size={16} />}
-            <span>
-              {saveMutation.isPending
-                ? 'กำลังบันทึก...'
-                : editingItem
-                  ? 'บันทึกการแก้ไข'
-                  : 'เพิ่มรูปเข้าคลัง'}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!editingItem && (
+              <button
+                type="button"
+                onClick={() => generateMutation.mutate()}
+                disabled={generateMutation.isPending || saveMutation.isPending}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:from-fuchsia-700 hover:to-violet-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-60"
+              >
+                <Sparkles size={16} className={generateMutation.isPending ? 'animate-spin' : ''} />
+                <span>
+                  {generateMutation.isPending
+                    ? 'กำลังเจนรูป AI + อัปขึ้น R2...'
+                    : 'เจนรูป AI & อัปเข้าคลังอัตโนมัติ'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="submit"
+              disabled={saveMutation.isPending || generateMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-60"
+            >
+              {editingItem ? <Check size={16} /> : <Plus size={16} />}
+              <span>
+                {saveMutation.isPending
+                  ? 'กำลังบันทึก...'
+                  : editingItem
+                    ? 'บันทึกการแก้ไข'
+                    : 'เพิ่มรูปเข้าคลัง'}
+              </span>
+            </button>
+          </div>
         </div>
       </form>
 

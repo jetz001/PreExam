@@ -3653,6 +3653,116 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             }
         }
 
+        // Admin Hero Portraits AI Auto-Generate (Hugging Face -> Cloudflare Workers AI fallback) + R2 & D1
+        if (url.pathname === "/api/admin/hero-portraits/generate" && request.method === "POST") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureHeroPortraitsTable(env.DB);
+
+            const body = await readJson(request);
+            const label = String(body?.label || "").trim() || "ข้าราชการหญิง AI";
+            const ministry_tag = String(body?.ministry_tag || "").trim();
+            const sort_order = parseInt(String(body?.sort_order || "0"), 10) || 0;
+            const customPrompt = String(body?.prompt || "").trim();
+
+            const outfitHint = /กากี|khaki/i.test(label)
+                ? "wearing official Thai civil servant khaki uniform"
+                : /สูท|blazer|เทา|navy|ขาว/i.test(label)
+                    ? "wearing smart tailored navy-blue blazer and formal skirt"
+                    : "wearing smart Thai civil servant formal office uniform or tailored blazer";
+            const finalPrompt =
+                customPrompt ||
+                `Full-body studio portrait of a friendly young Thai female government officer, ${outfitHint}, standing neatly with a confident warm smile, holding a sleek tablet, isolated on a pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark`;
+
+            let imgBytes: Uint8Array | null = null;
+            let contentType = "image/jpeg";
+            let ext = "jpg";
+            let provider = "";
+            const errors: string[] = [];
+
+            // 1) Try Hugging Face Inference API (free with HF_TOKEN)
+            if (env.HF_TOKEN) {
+                try {
+                    const hfRes = await fetch(
+                        "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+                        {
+                            method: "POST",
+                            headers: {
+                                Authorization: `Bearer ${env.HF_TOKEN}`,
+                                "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify({ inputs: finalPrompt }),
+                        }
+                    );
+                    const ct = hfRes.headers.get("content-type") || "";
+                    if (hfRes.ok && ct.startsWith("image/")) {
+                        imgBytes = new Uint8Array(await hfRes.arrayBuffer());
+                        contentType = ct.split(";")[0];
+                        ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+                        provider = "huggingface_flux";
+                    } else {
+                        const errTxt = await hfRes.text();
+                        errors.push(`hf_${hfRes.status}: ${errTxt.slice(0, 140)}`);
+                    }
+                } catch (err: any) {
+                    errors.push(`hf_err: ${err?.message || "failed"}`);
+                }
+            }
+
+            // 2) Fallback / Default: Cloudflare Workers AI (Free tier built-in, no external key needed)
+            if (!imgBytes && env.AI) {
+                try {
+                    const aiRes: any = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+                        prompt: finalPrompt,
+                        steps: 6,
+                    });
+                    if (aiRes?.image) {
+                        const binStr = atob(aiRes.image);
+                        const arr = new Uint8Array(binStr.length);
+                        for (let i = 0; i < binStr.length; i++) arr[i] = binStr.charCodeAt(i);
+                        imgBytes = arr;
+                        contentType = "image/jpeg";
+                        ext = "jpg";
+                        provider = "cloudflare_workers_ai";
+                    } else {
+                        errors.push("cf_ai_empty_image");
+                    }
+                } catch (err: any) {
+                    errors.push(`cf_ai_err: ${err?.message || "failed"}`);
+                }
+            }
+
+            if (!imgBytes) {
+                return json(
+                    {
+                        success: false,
+                        message: "ไม่สามารถเจนรูปได้ในขณะนี้ (" + (errors.join(" | ") || "no AI provider") + ")",
+                    },
+                    { status: 502 }
+                );
+            }
+
+            const key = `hero-portraits/ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            await env.BUCKET.put(key, imgBytes, {
+                httpMetadata: { contentType },
+            });
+            const image_url = `/api/media/${key}`;
+
+            const id = "hp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+                "INSERT INTO hero_portraits (id, label, ministry_tag, image_url, is_active, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)"
+            )
+                .bind(id, label, ministry_tag, image_url, sort_order, now, now)
+                .run();
+
+            return json({
+                success: true,
+                provider,
+                data: { id, label, ministry_tag, image_url, is_active: 1, sort_order, created_at: now, updated_at: now },
+            });
+        }
+
         // Admin Hero Portraits CRUD
         if (url.pathname === "/api/admin/hero-portraits" && request.method === "GET") {
             const auth = await requireAdmin(request, env);

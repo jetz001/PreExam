@@ -17,6 +17,9 @@ database_id = "313bea1c-6bfa-492e-8faa-690d471ecb9d"
 binding = "BUCKET"
 bucket_name = "preexam-assets"
 
+[ai]
+binding = "AI"
+
 [durable_objects]
 bindings = [{ name = "REALTIME", class_name = "RealtimeDO" }]
 
