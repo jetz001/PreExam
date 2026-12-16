@@ -5375,130 +5375,15 @@ if (url.pathname === "/api/legal/policy") {
             mockScraperLogs = [];
             addLog('[System] Initiating Real OCSC Scraper job...');
             addLog('[System] Connecting to data source (job.ocsc.go.th)...');
-            
+
             const runScraper = async () => {
                 try {
-                    addLog('[Network] Fetching latest announcements from OCSC...');
-                    
-                    // target the real JSON API from OCSC instead of the HTML page
-                    const targetUrl = "https://jobapp.ocsc.go.th/jobapi/portal/jobs";
-                    console.log("Fetching URL:", targetUrl);
-                    const res = await fetch(targetUrl, {
-                        headers: {
-                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                        }
-                    });
-                    
-                    if (!res.ok) {
-                        addLog(`[Error] OCSC API returned status ${res.status}.`);
-                        mockScraperRunning = false;
-                        return;
-                    }
-
-                    const jsonResponse = await res.json();
-                    addLog('[Data] Parsing JSON elements...');
-                    
-                    if (!Array.isArray(jsonResponse) || jsonResponse.length === 0) {
-                        console.log("Warning: No jobs found or API structure changed.");
-                        addLog('[Warning] No jobs found or API structure changed.');
-                        mockScraperRunning = false;
-                        return;
-                    }
-
-                    let parsedJobs = [];
-                    for (const item of jsonResponse) {
-                        parsedJobs.push({
-                            id: item.id,
-                            category: 'งานราชการ', // Force this category
-                            position: item.position,
-                            department: item.department,
-                            ministry: item.ministry,
-                            recruitment_type: item.jobCategoryId === 1 ? 'ข้าราชการพลเรือน' : 'พนักงานราชการ',
-                            agency_logo: item.seal,
-                            location: item.address,
-                            vacancy_count: item.positionAmount,
-                            start_date: item.applicationStartPrint,
-                            end_date: item.applicationEndPrint,
-                            vacancy: item.positionAmount ? `${item.positionAmount} อัตรา` : 'ไม่ระบุ'
-                        });
-                    }
-
-                    addLog(`[Data] Extracted ${parsedJobs.length} jobs. Checking for duplicates in Database...`);
-                    
-                    let addedCount = 0;
-                    let skipCount = 0;
-
-                    // Fetch all existing OCSC links to avoid N+1 queries
-                    const { results } = await env.DB.prepare("SELECT external_link FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'").all();
-                    const existingLinks = new Set(results.map((j: any) => j.external_link).filter(Boolean));
-
-                    const newDocs = [];
-
-                    for (const job of parsedJobs) {
-                        const externalLink = "https://job.ocsc.go.th/portal/jobs/" + job.id;
-                        
-                        if (existingLinks.has(externalLink)) {
-                            skipCount++;
-                            continue;
-                        }
-
-                        const newDoc = {
-                            id: crypto.randomUUID(),
-                            title: job.position,
-                            content: `รับสมัคร ${job.vacancy}`,
-                            category: job.category,
-                            agency: job.department,
-                            author: "ระบบอัตโนมัติ (OCSC)",
-                            external_link: externalLink,
-                            status: "published",
-                            application_start: job.start_date,
-                            application_end: job.end_date,
-                            metadata: {
-                                ministry: job.ministry,
-                                department: job.department,
-                                organization: job.department,
-                                position_type: job.recruitment_type,
-                                agency_logo: job.agency_logo,
-                                location: job.location,
-                                vacancy_count: job.vacancy_count
-                            },
-                            created_at: new Date().toISOString(),
-                            updated_at: new Date().toISOString()
-                        };
-
-                        newDocs.push(newDoc);
-                        existingLinks.add(externalLink); // Prevent dupes within the same run
-                    }
-                    
-                    if (newDocs.length > 0) {
-                        addLog(`[System] Batch inserting ${newDocs.length} new jobs...`);
-                        const stmt = env.DB.prepare(`
-                            INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, metadata, created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        `);
-                        
-                        const batch = newDocs.map((doc: any) => stmt.bind(
-                            doc.id, doc.title, doc.content, doc.category, doc.agency, doc.author, doc.external_link,
-                            doc.status, doc.application_start, doc.application_end, JSON.stringify(doc.metadata),
-                            doc.created_at, doc.updated_at
-                        ));
-                        
-                        await env.DB.batch(batch);
-                        addedCount = newDocs.length;
-                    }
-                    
-                    console.log(`Saved ${addedCount} new announcements. Skipped ${skipCount} duplicates.`);
-                    addLog(`[Data] Saved ${addedCount} new announcements. Skipped ${skipCount} duplicates.`);
-                    mockScraperRunning = false;
-                    addLog('[System] Scraper job completed successfully.');
-                } catch (e) {
-                    console.error("Scraper Error Caught:", e);
-                    addLog('[Error] Failed to process scraper job: ' + String(e));
+                    await runOcscScraperJob(env, addLog);
+                } finally {
                     mockScraperRunning = false;
                 }
             };
-            
-            // Start in background without awaiting
+
             ctx.waitUntil(runScraper());
 
             return json({ success: true, message: "Scraper started" });
@@ -5662,12 +5547,190 @@ if (url.pathname === "/api/legal/policy") {
   },
   
   async scheduled(event: any, env: Env, ctx: ExecutionContext) {
-    console.log("Running scheduled job cleanup at", new Date().toISOString());
+    console.log("Running scheduled OCSC scraper + cleanup at", new Date().toISOString());
+    await runOcscScraperJob(env);
     await cleanupExpiredJobs(env);
     await cleanupExpiredRooms(env);
     await cleanupExpiredPremium(env);
   }
 };
+
+function cleanOcscHtml(rawHtml: string): string {
+    return String(rawHtml || "")
+        .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, "$2 ($1)")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/p>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&nbsp;/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+async function cacheOcscImageToR2(env: Env, imageUrl: string, prefix: string): Promise<string> {
+    if (!imageUrl || !env.BUCKET) return imageUrl;
+    const fullUrl = imageUrl.startsWith("http") ? imageUrl : `https://job.ocsc.go.th${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
+    try {
+        const res = await fetch(fullUrl, {
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            },
+        });
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || !ct.startsWith("image/")) return fullUrl;
+        const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+        const key = `news/${prefix}.${ext}`;
+        await env.BUCKET.put(key, await res.arrayBuffer(), {
+            httpMetadata: { contentType: ct.split(";")[0] },
+        });
+        return `/api/media/${key}`;
+    } catch {
+        return fullUrl;
+    }
+}
+
+async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
+    const addLog = logFn || ((msg: string) => console.log(msg));
+    const uaHeaders = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    };
+
+    try {
+        const { results } = await env.DB.prepare("SELECT external_link FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'").all();
+        const existingLinks = new Set((results || []).map((j: any) => j.external_link).filter(Boolean));
+        const newDocs: any[] = [];
+
+        // 1) Scrape Government Jobs
+        addLog('[Network] Fetching latest job announcements from OCSC...');
+        const jobsRes = await fetch("https://jobapp.ocsc.go.th/jobapi/portal/jobs", { headers: uaHeaders });
+        if (jobsRes.ok) {
+            const jsonResponse = await jobsRes.json();
+            if (Array.isArray(jsonResponse)) {
+                let jobAdded = 0;
+                for (const item of jsonResponse) {
+                    const externalLink = "https://job.ocsc.go.th/portal/jobs/" + item.id;
+                    if (existingLinks.has(externalLink)) continue;
+                    existingLinks.add(externalLink);
+                    jobAdded++;
+                    newDocs.push({
+                        id: crypto.randomUUID(),
+                        title: item.position,
+                        content: `รับสมัคร ${item.positionAmount ? `${item.positionAmount} อัตรา` : 'ไม่ระบุ'}`,
+                        category: 'งานราชการ',
+                        agency: item.department,
+                        author: "ระบบอัตโนมัติ (OCSC)",
+                        external_link: externalLink,
+                        status: "published",
+                        application_start: item.applicationStartPrint || "",
+                        application_end: item.applicationEndPrint || "",
+                        metadata: {
+                            ministry: item.ministry,
+                            department: item.department,
+                            organization: item.department,
+                            position_type: item.jobCategoryId === 1 ? 'ข้าราชการพลเรือน' : 'พนักงานราชการ',
+                            agency_logo: item.seal,
+                            location: item.address,
+                            vacancy_count: item.positionAmount,
+                        },
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    });
+                }
+                addLog(`[Jobs] Found ${jsonResponse.length} jobs -> ${jobAdded} new.`);
+            }
+        } else {
+            addLog(`[Warning] OCSC Jobs API returned ${jobsRes.status}.`);
+        }
+
+        // 2) Scrape OCSC Press Releases (ข่าวประชาสัมพันธ์ -> General News + images cached to R2)
+        addLog('[Network] Fetching OCSC press releases (ข่าวประชาสัมพันธ์)...');
+        const prRes = await fetch("https://jobapp.ocsc.go.th/jobapi/portal/pressreleases", { headers: uaHeaders });
+        if (prRes.ok) {
+            const prList = await prRes.json();
+            if (Array.isArray(prList)) {
+                let prAdded = 0;
+                for (const pr of prList) {
+                    const externalLink = "https://job.ocsc.go.th/portal/news/" + pr.id;
+                    if (existingLinks.has(externalLink)) continue;
+                    existingLinks.add(externalLink);
+
+                    const rawBanner = pr.banner || pr.image1 || pr.image2 || "";
+                    const cachedImageUrl = rawBanner
+                        ? await cacheOcscImageToR2(env, rawBanner, `ocsc-pr-${pr.id}`)
+                        : "";
+
+                    const extraImages: string[] = [];
+                    for (const k of ["image1", "image2", "image3", "image4", "image5"]) {
+                        if (pr[k] && pr[k] !== rawBanner) {
+                            extraImages.push(await cacheOcscImageToR2(env, pr[k], `ocsc-pr-${pr.id}-${k}`));
+                        }
+                    }
+
+                    const textParts = [pr.text1, pr.text2, pr.text3, pr.text4, pr.text5]
+                        .map((t) => cleanOcscHtml(t || ""))
+                        .filter(Boolean);
+                    const content = textParts.join("\n\n") || pr.headline || "";
+
+                    prAdded++;
+                    newDocs.push({
+                        id: crypto.randomUUID(),
+                        title: pr.headline || "ข่าวประชาสัมพันธ์ สำนักงาน ก.พ.",
+                        content,
+                        category: "ข่าวประชาสัมพันธ์",
+                        agency: "สำนักงาน ก.พ.",
+                        author: "ระบบอัตโนมัติ (OCSC)",
+                        external_link: externalLink,
+                        status: "published",
+                        application_start: pr.createDatePrint || pr.startDate || "",
+                        application_end: pr.endDate || "",
+                        metadata: {
+                            image_url: cachedImageUrl,
+                            extra_images: extraImages,
+                            source: "ocsc_pressrelease",
+                            create_date_print: pr.createDatePrint || "",
+                        },
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    });
+                }
+                addLog(`[Press Releases] Found ${prList.length} news -> ${prAdded} new (with R2 images).`);
+            }
+        } else {
+            addLog(`[Warning] OCSC Press Releases API returned ${prRes.status}.`);
+        }
+
+        if (newDocs.length > 0) {
+            addLog(`[System] Batch inserting ${newDocs.length} new records into D1...`);
+            const stmt = env.DB.prepare(`
+                INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, metadata, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `);
+            const batch = newDocs.map((doc: any) =>
+                stmt.bind(
+                    doc.id,
+                    doc.title,
+                    doc.content,
+                    doc.category,
+                    doc.agency,
+                    doc.author,
+                    doc.external_link,
+                    doc.status,
+                    doc.application_start,
+                    doc.application_end,
+                    JSON.stringify(doc.metadata),
+                    doc.created_at,
+                    doc.updated_at
+                )
+            );
+            await env.DB.batch(batch);
+        }
+
+        addLog(`[Data] Saved ${newDocs.length} total new items.`);
+        addLog('[System] Scraper job completed successfully.');
+    } catch (e) {
+        console.error("Scraper Error Caught:", e);
+        addLog('[Error] Failed to process scraper job: ' + String(e));
+    }
+}
 
 function parseThaiDeadline(dateStr: string) {
     if (!dateStr) return null;
