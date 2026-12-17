@@ -57,8 +57,6 @@ export default function Accreditation() {
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [savingQual, setSavingQual] = useState(false);
   const [savedQualId, setSavedQualId] = useState(null);
-  const [hasLicense, setHasLicense] = useState(false);
-  const [licenseType, setLicenseType] = useState('');
 
   const handleSaveQualification = async () => {
     const currentUser = authService.getCurrentUser();
@@ -70,6 +68,10 @@ export default function Accreditation() {
     if (!source) return;
     setSavingQual(true);
     try {
+      let savedLic = null;
+      try {
+        savedLic = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
+      } catch {}
       const res = await userService.saveQualification({
         id: source.id || selectedItem?.id,
         level: source.level || selectedItem?.level || '',
@@ -82,8 +84,7 @@ export default function Accreditation() {
         letterNo: source.letterNo || '',
         letterDate: source.letterDate || '',
         cert: Boolean(source.cert),
-        has_license: hasLicense,
-        license_type: hasLicense ? licenseType.trim() : '',
+        ...(savedLic ? { has_license: Boolean(savedLic.has_license), license_type: savedLic.license_type || '' } : {}),
       });
       if (res?.success) {
         setSavedQualId(source.id || selectedItem?.id);
@@ -533,28 +534,6 @@ export default function Accreditation() {
                             {detailData.letterDate ? `ลงวันที่ ${detailData.letterDate}` : ''}
                           </div>
                         )}
-
-                        {/* User's Professional License Status for Accurate Job Matching & Notifications */}
-                        <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={hasLicense}
-                              onChange={(e) => setHasLicense(e.target.checked)}
-                              className="h-4 w-4 rounded accent-indigo-600"
-                            />
-                            <span>ฉันมีใบอนุญาตประกอบวิชาชีพ (ใช้กรองงานและแจ้งเตือนที่ตรงจริง)</span>
-                          </label>
-                          {hasLicense && (
-                            <input
-                              type="text"
-                              value={licenseType}
-                              onChange={(e) => setLicenseType(e.target.value)}
-                              placeholder="ระบุใบประกอบวิชาชีพ (ถ้ามี) เช่น กว., ครู, พยาบาล, เภสัชกรรม"
-                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
-                            />
-                          )}
-                        </div>
                       </div>
                     )}
                   </div>

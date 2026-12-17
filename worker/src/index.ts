@@ -4397,6 +4397,13 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (!body || (!body.branch && !body.majorField && !body.degree)) {
                 return json({ success: false, message: "Qualification data is required" }, { status: 400 });
             }
+            const existingRow = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+                .bind(String(auth.userId))
+                .first<{ qualification_json?: string | null }>();
+            let existingQual: any = null;
+            if (existingRow?.qualification_json) {
+                try { existingQual = JSON.parse(existingRow.qualification_json); } catch {}
+            }
             const qual = {
                 id: body.id || null,
                 level: String(body.level || "").trim(),
@@ -4409,8 +4416,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 letterNo: String(body.letterNo || "").trim(),
                 letterDate: String(body.letterDate || "").trim(),
                 cert: Boolean(body.cert),
-                has_license: Boolean(body.has_license),
-                license_type: String(body.license_type || "").trim(),
+                has_license: body.has_license !== undefined ? Boolean(body.has_license) : Boolean(existingQual?.has_license),
+                license_type: body.license_type !== undefined ? String(body.license_type || "").trim() : String(existingQual?.license_type || ""),
                 saved_at: new Date().toISOString(),
             };
             await env.DB.prepare(

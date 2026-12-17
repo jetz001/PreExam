@@ -22,13 +22,38 @@ export default function ProfileEligibleJobs() {
   const [loading, setLoading] = useState(true);
   const [qualification, setQualification] = useState(null);
   const [jobs, setJobs] = useState([]);
+  const [hasLicense, setHasLicense] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
+      return Boolean(saved?.has_license);
+    } catch {
+      return false;
+    }
+  });
+  const [licenseType, setLicenseType] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
+      return String(saved?.license_type || '');
+    } catch {
+      return '';
+    }
+  });
 
   const loadEligibleJobs = async () => {
     setLoading(true);
     try {
       const res = await userService.getEligibleJobs();
       if (res?.success) {
-        setQualification(res.qualification || null);
+        const qual = res.qualification || null;
+        setQualification(qual);
+        if (qual) {
+          setHasLicense(Boolean(qual.has_license));
+          setLicenseType(String(qual.license_type || ''));
+          localStorage.setItem(
+            'preexam_user_license',
+            JSON.stringify({ has_license: Boolean(qual.has_license), license_type: qual.license_type || '' })
+          );
+        }
         setJobs(Array.isArray(res.data) ? res.data : []);
       }
     } catch (err) {
@@ -43,13 +68,29 @@ export default function ProfileEligibleJobs() {
     loadEligibleJobs();
   }, []);
 
-  const handleToggleLicense = async (nextHasLicense, nextType = qualification?.license_type || '') => {
-    if (!qualification) return;
+  const handleToggleLicense = async (nextHasLicense, nextType = licenseType) => {
+    setHasLicense(nextHasLicense);
+    if (!nextHasLicense) setLicenseType('');
+    const finalType = nextHasLicense ? String(nextType || '').trim() : '';
+    localStorage.setItem(
+      'preexam_user_license',
+      JSON.stringify({ has_license: nextHasLicense, license_type: finalType })
+    );
+
+    if (!qualification) {
+      toast.success(
+        nextHasLicense
+          ? 'บันทึกสถานะมีใบประกอบวิชาชีพไว้แล้ว — ไปเช็กและบันทึกวุฒิ ก.พ. ได้เลย'
+          : 'บันทึกสถานะไม่มีใบประกอบวิชาชีพไว้แล้ว'
+      );
+      return;
+    }
+
     try {
       const res = await userService.saveQualification({
         ...qualification,
         has_license: nextHasLicense,
-        license_type: nextHasLicense ? nextType : '',
+        license_type: finalType,
       });
       if (res?.success) {
         toast.success(nextHasLicense ? 'บันทึกสถานะ: มีใบประกอบวิชาชีพแล้ว' : 'บันทึกสถานะ: ไม่มีใบประกอบวิชาชีพ');
@@ -109,6 +150,48 @@ export default function ProfileEligibleJobs() {
             <span>{qualification ? 'เปลี่ยนวุฒิ ก.พ.' : 'เช็กและบันทึกวุฒิ ก.พ.'}</span>
           </Link>
         </div>
+      </div>
+
+      {/* Professional License Setting (Always visible before searching/saving) */}
+      <div className="rounded-3xl border border-white/20 bg-white/10 backdrop-blur-md p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="inline-flex items-center gap-2.5 text-sm sm:text-base font-extrabold text-white cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hasLicense}
+              onChange={(e) => handleToggleLicense(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#ffcc00]"
+            />
+            <span>ฉันมีใบอนุญาตประกอบวิชาชีพ (ใช้กรองงานและแจ้งเตือนที่ตรงจริง)</span>
+          </label>
+          <span className="text-xs text-white/75">
+            {hasLicense
+              ? 'แสดงและแจ้งเตือนตำแหน่งที่ต้องใช้ใบประกอบวิชาชีพด้วย'
+              : 'ซ่อนและไม่แจ้งเตือนตำแหน่งที่บังคับใบประกอบวิชาชีพ'}
+          </span>
+        </div>
+
+        {hasLicense && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={licenseType}
+              onChange={(e) => setLicenseType(e.target.value)}
+              onBlur={(e) => handleToggleLicense(true, e.target.value)}
+              placeholder="ระบุใบประกอบวิชาชีพ (ถ้ามี) เช่น กว., ครู, พยาบาล, เภสัชกรรม"
+              className="flex-1 min-w-[240px] rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+            />
+            {qualification && (
+              <button
+                type="button"
+                onClick={() => handleToggleLicense(true, licenseType)}
+                className="rounded-xl bg-[#ffcc00] px-4 py-2 text-xs font-black text-[#1a0533] hover:brightness-105 cursor-pointer"
+              >
+                บันทึกใบประกอบฯ
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Saved Qualification Card OR Empty State */}
@@ -193,38 +276,6 @@ export default function ProfileEligibleJobs() {
                 ))}
               </div>
             )}
-
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(qualification.has_license)}
-                  onChange={(e) => handleToggleLicense(e.target.checked)}
-                  className="h-4 w-4 rounded accent-indigo-600"
-                />
-                <span>มีใบอนุญาตประกอบวิชาชีพ</span>
-              </label>
-
-              {qualification.has_license ? (
-                <div className="flex items-center gap-2 flex-1 max-w-sm">
-                  <input
-                    type="text"
-                    defaultValue={qualification.license_type || ''}
-                    onBlur={(e) => {
-                      if (e.target.value.trim() !== (qualification.license_type || '')) {
-                        handleToggleLicense(true, e.target.value.trim());
-                      }
-                    }}
-                    placeholder="ระบุใบประกอบ เช่น กว., ครู, พยาบาล"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-              ) : (
-                <span className="text-[11px] font-semibold text-slate-500">
-                  (ระบบจะซ่อนและไม่แจ้งเตือนตำแหน่งที่บังคับใบประกอบวิชาชีพ)
-                </span>
-              )}
-            </div>
           </div>
 
           {/* Matching Jobs List */}
