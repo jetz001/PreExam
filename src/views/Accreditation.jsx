@@ -15,7 +15,10 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import publicService from '../services/publicService';
+import userService from '../services/userService';
+import authService from '../services/authService';
 import '../assets/css/news.css';
 
 const DEFAULT_LEVELS = [
@@ -51,6 +54,42 @@ export default function Accreditation() {
 
   const [matchedJobs, setMatchedJobs] = useState([]);
   const [loadingJobs, setLoadingJobs] = useState(false);
+  const [savingQual, setSavingQual] = useState(false);
+  const [savedQualId, setSavedQualId] = useState(null);
+
+  const handleSaveQualification = async () => {
+    const currentUser = authService.getCurrentUser();
+    if (!currentUser) {
+      toast.error('กรุณาเข้าสู่ระบบก่อนบันทึกวุฒิการศึกษา');
+      return;
+    }
+    const source = detailData || selectedItem;
+    if (!source) return;
+    setSavingQual(true);
+    try {
+      const res = await userService.saveQualification({
+        id: source.id || selectedItem?.id,
+        level: source.level || selectedItem?.level || '',
+        degree: source.degree || selectedItem?.degree || '',
+        branch: source.branch || selectedItem?.branch || '',
+        university: source.university || selectedItem?.university || '',
+        faculty: source.faculty || selectedItem?.faculty || '',
+        majorField: source.majorField || '',
+        tracks: Array.isArray(source.tracks) ? source.tracks : [],
+        letterNo: source.letterNo || '',
+        letterDate: source.letterDate || '',
+        cert: Boolean(source.cert),
+      });
+      if (res?.success) {
+        setSavedQualId(source.id || selectedItem?.id);
+        toast.success('บันทึกวุฒิแล้ว! ระบบจะแจ้งเตือนเมื่องานใหม่ตรงกับวุฒิของคุณ');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'บันทึกวุฒิไม่สำเร็จ');
+    } finally {
+      setSavingQual(false);
+    }
+  };
 
   useEffect(() => {
     publicService
@@ -399,18 +438,46 @@ export default function Accreditation() {
                         </p>
                       </div>
 
-                      {detailData?.cert && (
-                        <a
-                          href={`https://accreditation.ocsc.go.th/accreditation/cert/${selectedItem.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors"
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={savingQual || loadingDetail}
+                          onClick={handleSaveQualification}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors cursor-pointer"
                         >
-                          <FileCheck2 size={14} />
-                          <span>เปิดใบรับรอง ก.พ.</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      )}
+                          <CheckCircle2 size={14} />
+                          <span>
+                            {savingQual
+                              ? 'กำลังบันทึก...'
+                              : savedQualId === selectedItem.id
+                                ? 'บันทึกวุฒิแล้ว'
+                                : 'บันทึกเป็นวุฒิของฉัน'}
+                          </span>
+                        </button>
+
+                        {savedQualId === selectedItem.id && (
+                          <Link
+                            to="/profile/eligible-jobs"
+                            className="inline-flex items-center gap-1 rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-200 transition-colors"
+                          >
+                            <Briefcase size={13} />
+                            <span>ดูใน My Profile</span>
+                          </Link>
+                        )}
+
+                        {detailData?.cert && (
+                          <a
+                            href={`https://accreditation.ocsc.go.th/accreditation/cert/${selectedItem.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors"
+                          >
+                            <FileCheck2 size={14} />
+                            <span>เปิดใบรับรอง ก.พ.</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
                     </div>
 
                     {loadingDetail ? (

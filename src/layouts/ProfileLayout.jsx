@@ -17,6 +17,7 @@ import {
   User,
   Sparkles,
   CheckCheck,
+  Briefcase,
 } from 'lucide-react';
 import '../assets/css/profile.css';
 import authService from '../services/authService';
@@ -176,6 +177,7 @@ const ProfileLayout = () => {
     { to: '/profile/messages', label: 'Messages', Icon: Mail, badge: unreadMessages > 0 ? unreadMessages : null },
     { to: '/profile/friends', label: 'Friends', Icon: Users, divider: true },
     { to: '/profile/questions', label: 'My Questions', Icon: FolderKanban },
+    { to: '/profile/eligible-jobs', label: 'งานที่สมัครได้', Icon: Briefcase, badge: user?.qualification_json ? 'วุฒิ' : null },
     { to: '/profile/settings', label: 'Settings', Icon: Settings },
   ];
 
@@ -356,6 +358,10 @@ const ProfileLayout = () => {
                             key={n.id}
                             onClick={() => {
                               if (!n.is_read) handleMarkNotificationRead(n.id);
+                              if (n.data?.url) {
+                                setShowNotifDropdown(false);
+                                navigate(n.data.url);
+                              }
                             }}
                             className={`notif-item ${n.is_read ? 'read' : 'unread'}`}
                           >

@@ -31,6 +31,26 @@ const userService = {
         return response.data;
     },
 
+    getQualification: async () => {
+        const response = await api.get(`/users/qualification?_t=${Date.now()}`);
+        return response.data;
+    },
+
+    saveQualification: async (data) => {
+        const response = await api.put('/users/qualification', data);
+        return response.data;
+    },
+
+    clearQualification: async () => {
+        const response = await api.delete('/users/qualification');
+        return response.data;
+    },
+
+    getEligibleJobs: async () => {
+        const response = await api.get(`/users/eligible-jobs?_t=${Date.now()}`);
+        return response.data;
+    },
+
     updateProfile: async (data) => {
         // If data contains file (avatar), we might need to send FormData or let the component handle it?
         // Usually api.js handles JSON. If FormData, Axios auto-detects.

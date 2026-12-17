@@ -8,6 +8,7 @@ export function generateStaticParams() {
     { slug: ['exam'] },
     { slug: ['dashboard'] },
     { slug: ['profile'] },
+    { slug: ['profile', 'eligible-jobs'] },
     { slug: ['settings'] },
     { slug: ['community'] },
     { slug: ['news'] },

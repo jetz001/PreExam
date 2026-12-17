@@ -62,6 +62,7 @@ import ProfileFriends from './views/user/ProfileFriends';
 import ProfileSettings from './views/user/ProfileSettings';
 import ProfileQuestionBank from './views/user/ProfileQuestionBank';
 import ProfileBillingHistory from './views/user/ProfileBillingHistory';
+import ProfileEligibleJobs from './views/user/ProfileEligibleJobs';
 
 import ExamResult from './views/ExamResult';
 import PaymentSuccess from './views/PaymentSuccess';
@@ -165,6 +166,7 @@ function App() {
           <Route path="messages" element={<ProfileMessages />} />
           <Route path="friends" element={<ProfileFriends />} />
           <Route path="questions" element={<ProfileQuestionBank />} />
+          <Route path="eligible-jobs" element={<ProfileEligibleJobs />} />
           <Route path="settings" element={<ProfileSettings />} />
         </Route>
 

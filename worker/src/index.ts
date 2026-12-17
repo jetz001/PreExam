@@ -4094,81 +4094,16 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
 
         // /api/public/accreditation/match-jobs
         if (url.pathname === "/api/public/accreditation/match-jobs" && request.method === "GET") {
-            const level = String(url.searchParams.get("level") || "").trim();
-            const major = String(url.searchParams.get("major") || "").trim();
-            const tracksRaw = String(url.searchParams.get("tracks") || "").trim();
-            const branch = String(url.searchParams.get("branch") || "").trim();
-
-            const normalizeKw = (s: string) =>
-                s.replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
-
-            const keywords = new Set<string>();
-            for (const raw of [major, branch, ...tracksRaw.split(",")]) {
-                const cleaned = normalizeKw(raw);
-                if (cleaned.length >= 2) keywords.add(cleaned);
-                // Also split multi-word phrases into meaningful tokens (>= 3 chars)
-                for (const tok of cleaned.split(/[\s/()]+/)) {
-                    if (tok.length >= 3) keywords.add(tok);
-                }
-            }
-
-            const { results: jobRows } = await env.DB.prepare(
-                `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at
-                 FROM news
-                 WHERE category = 'งานราชการ' AND status = 'published'
-                 ORDER BY datetime(created_at) DESC
-                 LIMIT 300`
-            ).all();
-
-            const now = new Date();
-            const matched: any[] = [];
-            for (const row of (jobRows || []) as any[]) {
-                const deadline = parseThaiDeadline(row.application_end || "");
-                if (deadline && deadline < now) continue;
-
-                let meta: any = {};
-                if (typeof row.metadata === "string") {
-                    try { meta = JSON.parse(row.metadata); } catch {}
-                } else if (row.metadata && typeof row.metadata === "object") {
-                    meta = row.metadata;
-                }
-
-                const rowLevels = String(row.education_levels || meta?.education_levels || "");
-                const levelMatched = !level || !rowLevels || rowLevels.includes(level);
-                if (!levelMatched) continue;
-
-                const searchHaystack = `${row.title || ""} ${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
-                let keywordHits = 0;
-                const hitTerms: string[] = [];
-                for (const kw of keywords) {
-                    if (searchHaystack.includes(kw)) {
-                        keywordHits++;
-                        hitTerms.push(kw);
-                    }
-                }
-
-                const isGeneralAnnouncement = /ตามประกาศ|ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
-                if (keywordHits > 0 || (level && rowLevels.includes(level) && isGeneralAnnouncement)) {
-                    matched.push({
-                        id: row.id,
-                        title: row.title,
-                        agency: row.agency || meta?.department || "",
-                        ministry: meta?.ministry || "",
-                        position_type: meta?.position_type || "",
-                        vacancy_count: Number(meta?.vacancy_count) || 0,
-                        application_start: row.application_start || "",
-                        application_end: row.application_end || "",
-                        education_levels: rowLevels,
-                        education_requirement: row.education_requirement || "",
-                        accepted_majors: row.accepted_majors || "",
-                        match_type: keywordHits > 0 ? "exact" : "level",
-                        hit_terms: hitTerms.slice(0, 4),
-                        score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
-                    });
-                }
-            }
-
-            matched.sort((a, b) => b.score - a.score);
+            const qual = {
+                level: String(url.searchParams.get("level") || "").trim(),
+                majorField: String(url.searchParams.get("major") || "").trim(),
+                tracks: String(url.searchParams.get("tracks") || "")
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                branch: String(url.searchParams.get("branch") || "").trim(),
+            };
+            const matched = await findMatchingJobsForQualification(env.DB, qual);
             return json({ success: true, data: matched.slice(0, 30) });
         }
 
@@ -4440,6 +4375,74 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             
             await deleteUser(env.DB, auth.userId);
             return json({ success: true, message: "Account deleted successfully" });
+        }
+
+        if (url.pathname === "/api/users/qualification" && request.method === "GET") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            const row = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+                .bind(String(auth.userId))
+                .first<{ qualification_json?: string | null }>();
+            let qual = null;
+            if (row?.qualification_json) {
+                try { qual = JSON.parse(row.qualification_json); } catch {}
+            }
+            return json({ success: true, data: qual });
+        }
+
+        if (url.pathname === "/api/users/qualification" && request.method === "PUT") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            const body = (await readJson(request)) as any;
+            if (!body || (!body.branch && !body.majorField && !body.degree)) {
+                return json({ success: false, message: "Qualification data is required" }, { status: 400 });
+            }
+            const qual = {
+                id: body.id || null,
+                level: String(body.level || "").trim(),
+                degree: String(body.degree || "").trim(),
+                branch: String(body.branch || "").trim(),
+                university: String(body.university || "").trim(),
+                faculty: String(body.faculty || "").trim(),
+                majorField: String(body.majorField || "").trim(),
+                tracks: Array.isArray(body.tracks) ? body.tracks.map((t: any) => String(t).trim()).filter(Boolean) : [],
+                letterNo: String(body.letterNo || "").trim(),
+                letterDate: String(body.letterDate || "").trim(),
+                cert: Boolean(body.cert),
+                saved_at: new Date().toISOString(),
+            };
+            await env.DB.prepare(
+                "UPDATE users SET qualification_json = ?, notify_news_update = COALESCE(notify_news_update, 1), updated_at = ? WHERE id = ?"
+            )
+                .bind(JSON.stringify(qual), new Date().toISOString(), String(auth.userId))
+                .run();
+            return json({ success: true, data: qual });
+        }
+
+        if (url.pathname === "/api/users/qualification" && request.method === "DELETE") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            await env.DB.prepare("UPDATE users SET qualification_json = NULL, updated_at = ? WHERE id = ?")
+                .bind(new Date().toISOString(), String(auth.userId))
+                .run();
+            return json({ success: true, message: "Qualification cleared" });
+        }
+
+        if (url.pathname === "/api/users/eligible-jobs" && request.method === "GET") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            const row = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+                .bind(String(auth.userId))
+                .first<{ qualification_json?: string | null }>();
+            let qual: any = null;
+            if (row?.qualification_json) {
+                try { qual = JSON.parse(row.qualification_json); } catch {}
+            }
+            if (!qual) {
+                return json({ success: true, qualification: null, data: [] });
+            }
+            const matched = await findMatchingJobsForQualification(env.DB, qual);
+            return json({ success: true, qualification: qual, data: matched.slice(0, 50) });
         }
 
         if (url.pathname === "/api/users/settings" && request.method === "PUT") {
@@ -6208,6 +6211,10 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                 )
             );
             await env.DB.batch(batch);
+            const newJobs = newDocs.filter((d: any) => d.category === "งานราชการ");
+            if (newJobs.length > 0) {
+                await notifyUsersForNewMatchingJobs(env.DB, newJobs, addLog);
+            }
         }
 
         addLog(`[Data] Saved ${newDocs.length} total new items.`);
@@ -6215,6 +6222,159 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     } catch (e) {
         console.error("Scraper Error Caught:", e);
         addLog('[Error] Failed to process scraper job: ' + String(e));
+    }
+}
+
+function buildQualificationKeywords(qual: any): Set<string> {
+    const normalizeKw = (s: string) =>
+        String(s || "").replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
+    const keywords = new Set<string>();
+    const rawList = [
+        qual?.majorField || "",
+        qual?.branch || "",
+        ...(Array.isArray(qual?.tracks) ? qual.tracks : []),
+    ];
+    for (const raw of rawList) {
+        const cleaned = normalizeKw(raw);
+        if (cleaned.length >= 2) keywords.add(cleaned);
+        for (const tok of cleaned.split(/[\s/()]+/)) {
+            if (tok.length >= 3) keywords.add(tok);
+        }
+    }
+    return keywords;
+}
+
+function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
+    let meta: any = {};
+    if (typeof row.metadata === "string") {
+        try { meta = JSON.parse(row.metadata); } catch {}
+    } else if (row.metadata && typeof row.metadata === "object") {
+        meta = row.metadata;
+    }
+
+    const level = String(qual?.level || "").trim();
+    const rowLevels = String(row.education_levels || meta?.education_levels || "");
+    const levelMatched = !level || !rowLevels || rowLevels.includes(level);
+    if (!levelMatched) return null;
+
+    const searchHaystack = `${row.title || ""} ${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
+    let keywordHits = 0;
+    const hitTerms: string[] = [];
+    for (const kw of keywords) {
+        if (searchHaystack.includes(kw)) {
+            keywordHits++;
+            hitTerms.push(kw);
+        }
+    }
+
+    const isGeneralAnnouncement = /ตามประกาศ|ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
+    if (keywordHits > 0 || (level && rowLevels.includes(level) && isGeneralAnnouncement)) {
+        return {
+            id: row.id,
+            title: row.title,
+            agency: row.agency || meta?.department || "",
+            ministry: meta?.ministry || "",
+            position_type: meta?.position_type || "",
+            vacancy_count: Number(meta?.vacancy_count) || 0,
+            application_start: row.application_start || "",
+            application_end: row.application_end || "",
+            education_levels: rowLevels,
+            education_requirement: row.education_requirement || "",
+            accepted_majors: row.accepted_majors || "",
+            match_type: keywordHits > 0 ? "exact" : "level",
+            hit_terms: hitTerms.slice(0, 4),
+            score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
+        };
+    }
+    return null;
+}
+
+async function findMatchingJobsForQualification(db: D1Database, qual: any) {
+    const keywords = buildQualificationKeywords(qual);
+    const { results: jobRows } = await db.prepare(
+        `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at
+         FROM news
+         WHERE category = 'งานราชการ' AND status = 'published'
+         ORDER BY datetime(created_at) DESC
+         LIMIT 300`
+    ).all();
+
+    const now = new Date();
+    const matched: any[] = [];
+    for (const row of (jobRows || []) as any[]) {
+        const deadline = parseThaiDeadline(row.application_end || "");
+        if (deadline && deadline < now) continue;
+        const m = evaluateJobMatch(row, qual, keywords);
+        if (m) matched.push(m);
+    }
+    matched.sort((a, b) => b.score - a.score);
+    return matched;
+}
+
+async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], addLog?: (msg: string) => void) {
+    try {
+        const { results: userRows } = await db.prepare(
+            `SELECT id, qualification_json FROM users
+             WHERE qualification_json IS NOT NULL AND qualification_json != ''
+               AND (notify_news_update IS NULL OR notify_news_update = 1)`
+        ).all();
+
+        if (!userRows || userRows.length === 0) return;
+
+        const notifStmt = db.prepare(
+            `INSERT INTO notifications (id, user_id, title, message, type, is_read, data, created_at)
+             VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
+        );
+        const batch: any[] = [];
+        const now = new Date().toISOString();
+
+        for (const u of userRows as any[]) {
+            let qual: any = null;
+            try { qual = JSON.parse(u.qualification_json); } catch {}
+            if (!qual) continue;
+            const keywords = buildQualificationKeywords(qual);
+
+            const matchedForUser: any[] = [];
+            for (const job of newJobs) {
+                const m = evaluateJobMatch(job, qual, keywords);
+                if (m && m.match_type === "exact") {
+                    matchedForUser.push(m);
+                }
+            }
+
+            // Fallback: if no exact keyword match, check level-matched jobs
+            if (matchedForUser.length === 0) {
+                for (const job of newJobs) {
+                    const m = evaluateJobMatch(job, qual, keywords);
+                    if (m) matchedForUser.push(m);
+                }
+            }
+
+            for (const m of matchedForUser.slice(0, 3)) {
+                const msg =
+                    m.match_type === "exact"
+                        ? `งานใหม่ตรงวุฒิคุณ: ${m.title} (${m.agency})`
+                        : `งานใหม่ระดับ ${qual.level || "ของคุณ"}: ${m.title} (${m.agency})`;
+                batch.push(
+                    notifStmt.bind(
+                        crypto.randomUUID(),
+                        String(u.id),
+                        "พบงานราชการตรงวุฒิของคุณ",
+                        msg,
+                        "job_match",
+                        JSON.stringify({ news_id: m.id, url: `/news/${m.id}`, match_type: m.match_type }),
+                        now
+                    )
+                );
+            }
+        }
+
+        if (batch.length > 0) {
+            await db.batch(batch);
+            addLog?.(`[Notify] Sent ${batch.length} job-match notifications to qualified members.`);
+        }
+    } catch (err) {
+        console.error("notifyUsersForNewMatchingJobs error:", err);
     }
 }
 

@@ -23,6 +23,7 @@ import {
   Lock,
   BookOpen,
   ShieldCheck,
+  Briefcase,
 } from 'lucide-react';
 import examService from '../../services/examService';
 import userService from '../../services/userService';
@@ -833,6 +834,61 @@ const ProfileDashboard = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Eligible Jobs Quick Link Card */}
+          <div
+            onClick={() => navigate(user?.qualification_json ? '/profile/eligible-jobs' : '/accreditation')}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                navigate(user?.qualification_json ? '/profile/eligible-jobs' : '/accreditation');
+              }
+            }}
+            style={{
+              borderRadius: '20px',
+              padding: '18px 20px',
+              marginBottom: '20px',
+              background: user?.qualification_json
+                ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(59, 130, 246, 0.22))'
+                : 'linear-gradient(135deg, rgba(251, 191, 36, 0.16), rgba(99, 102, 241, 0.2))',
+              border: '1px solid rgba(255,255,255,0.18)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '14px',
+                  background: 'rgba(255,255,255,0.14)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fde047',
+                  flexShrink: 0,
+                }}
+              >
+                <Briefcase size={22} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 900, fontSize: '15px', color: '#fff' }}>
+                  {user?.qualification_json ? 'งานราชการที่สมัครได้ (ตรงวุฒิของคุณ)' : 'ตั้งค่าวุฒิ ก.พ. เพื่อรับแจ้งเตือนงานตรงวุฒิ'}
+                </div>
+                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.78)', marginTop: '2px' }}>
+                  {user?.qualification_json
+                    ? 'คลิกเพื่อดูตำแหน่งงานที่เปิดรับตรงกับสาขาวิชาและทางของคุณ'
+                    : 'เช็กวุฒิ ก.พ. แล้วบันทึกไว้ ระบบจะแจ้งเตือนเมื่องานใหม่มา'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight size={18} style={{ color: '#fde047', flexShrink: 0 }} />
           </div>
 
           {/* Dynamic Achievements & Badges */}
