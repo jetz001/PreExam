@@ -32,6 +32,23 @@ const DEFAULT_BG_PROMPTS = {
     'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
 };
 
+const RANDOM_BG_PROMPTS = {
+  general: [
+    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+    'Bright cheerful buttercup yellow and soft peach gradient backdrop, floating translucent circles and warm sunbeam glow, playful modern minimalist editorial background, no text, no people, no watermark',
+    'Warm lemon-cream and soft amber abstract paper-cut waves background, joyful gentle light highlights, clean smooth commercial backdrop, no text, no people, no watermark',
+    'Fun sunny pastel yellow and honey gold soft mesh gradient background, subtle sparkling light dots and airy modern composition, no text, no people, no watermark',
+    'Soft canary yellow and warm ivory studio backdrop with playful minimalist curved ribbons and soft ambient glow, clean modern aesthetic, no text, no people, no watermark',
+  ],
+  scholarship: [
+    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+    'Dreamy cerulean blue and soft periwinkle sunrise sky background, uplifting warm morning light beams through airy clouds, hopeful minimal aesthetic, no text, no people, no watermark',
+    'Inspiring azure blue and soft indigo glassmorphic waves background, gentle glowing light particles representing future opportunity, clean modern backdrop, no text, no people, no watermark',
+    'Serene powder blue and bright cobalt gradient background with soft ascending light streaks, hopeful academic and bright future atmosphere, minimal clean design, no text, no people, no watermark',
+    'Soft ocean sky blue and luminous cyan abstract aurora background, calm inspiring studio lighting, clean minimalist composition, no text, no people, no watermark',
+  ],
+};
+
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
   const [subTab, setSubTab] = useState('cards'); // 'cards' | 'portraits' | 'backgrounds'
@@ -652,15 +669,30 @@ export default function HeroPortraitsTab() {
             <label className="text-xs font-semibold text-slate-700">
               AI Prompt พื้นหลังเริ่มต้น (แก้ไขเพิ่มเติมได้ก่อนกดเจนรูป)
             </label>
-            <button
-              type="button"
-              onClick={() =>
-                setBgPrompt(DEFAULT_BG_PROMPTS[bgSection] || DEFAULT_BG_PROMPTS.general)
-              }
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
-            >
-              รีเซ็ตเป็นค่าเริ่มต้น
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = RANDOM_BG_PROMPTS[bgSection] || RANDOM_BG_PROMPTS.general;
+                  const candidates = pool.filter((p) => p !== bgPrompt);
+                  const next = candidates[Math.floor(Math.random() * candidates.length)] || pool[0];
+                  setBgPrompt(next);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+              >
+                <Sparkles size={12} />
+                <span>สุ่ม Prompt ใหม่</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setBgPrompt(DEFAULT_BG_PROMPTS[bgSection] || DEFAULT_BG_PROMPTS.general)
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                รีเซ็ตเป็นค่าเริ่มต้น
+              </button>
+            </div>
           </div>
           <textarea
             rows={2}
