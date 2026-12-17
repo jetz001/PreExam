@@ -5986,6 +5986,39 @@ const OCSC_EDU_LEVEL_MAP: Record<number, string> = {
     99: "วุฒิอื่น ๆ",
 };
 
+function detectProfessionalLicense(item: any, eduReq: string) {
+    const pos = String(item?.position || item?.title || "").trim();
+    const combined = `${pos} ${eduReq} ${item?.civilJobSkill || ""} ${item?.employeeJobSkill1 || ""} ${item?.employeeJobSkill2 || ""}`;
+
+    const explicitMatch = combined.match(
+        /(ใบอนุญาต(?:เป็นผู้)?ประกอบวิชาชีพ[^\s,.;()]*|ใบประกอบวิชาชีพ[^\s,.;()]*|ใบอนุญาตประกอบโรคศิลปะ[^\s,.;()]*)/i
+    );
+    if (explicitMatch) {
+        return { requires_license: 1, license_name: explicitMatch[1].trim() };
+    }
+
+    const rules: Array<[RegExp, string]> = [
+        [/วิศวกร(โยธา|ไฟฟ้า|เครื่องกล|สิ่งแวดล้อม|เคมี|เหมืองแร่|อุตสาหการ)/i, "ใบอนุญาตประกอบวิชาชีพวิศวกรรมควบคุม (กว.)"],
+        [/สถาปนิก/i, "ใบอนุญาตประกอบวิชาชีพสถาปัตยกรรมควบคุม"],
+        [/นายแพทย์|แพทย์ปฏิบัติการ|ทันตแพทย์/i, "ใบอนุญาตประกอบวิชาชีพเวชกรรม/ทันตกรรม"],
+        [/พยาบาล/i, "ใบอนุญาตประกอบวิชาชีพการพยาบาลและการผดุงครรภ์"],
+        [/เภสัชกร/i, "ใบอนุญาตประกอบวิชาชีพเภสัชกรรม"],
+        [/สัตวแพทย์/i, "ใบอนุญาตประกอบวิชาชีพการสัตวแพทย์"],
+        [/เทคนิคการแพทย์/i, "ใบอนุญาตประกอบวิชาชีพเทคนิคการแพทย์"],
+        [/รังสีการแพทย์/i, "ใบอนุญาตประกอบวิชาชีพรังสีเทคนิค"],
+        [/กายภาพบำบัด/i, "ใบอนุญาตประกอบวิชาชีพกายภาพบำบัด"],
+        [/จิตวิทยาคลินิก/i, "ใบอนุญาตประกอบโรคศิลปะ สาขาจิตวิทยาคลินิก"],
+        [/ครู|อาจารย์/i, "ใบอนุญาตประกอบวิชาชีพครู"],
+    ];
+
+    for (const [re, name] of rules) {
+        if (re.test(pos)) {
+            return { requires_license: 1, license_name: name };
+        }
+    }
+    return { requires_license: 0, license_name: "" };
+}
+
 function extractJobEducation(item: any) {
     const levelIds = Array.isArray(item?.educationLevelIds)
         ? item.educationLevelIds.map((id: any) => Number(id)).filter((id: number) => !Number.isNaN(id))
@@ -6016,12 +6049,15 @@ function extractJobEducation(item: any) {
         }
     }
     const accepted_majors = Array.from(majorMatches).join(", ");
+    const license = detectProfessionalLicense(item, education_requirement);
 
     return {
         levelIds,
         education_levels,
         education_requirement,
         accepted_majors,
+        requires_license: license.requires_license,
+        license_name: license.license_name,
     };
 }
 
@@ -6033,12 +6069,12 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
 
     try {
         const { results } = await env.DB.prepare(
-            "SELECT external_link, education_levels FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
+            "SELECT external_link, education_levels, requires_license FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
         ).all();
         const existingLinks = new Set((results || []).map((j: any) => j.external_link).filter(Boolean));
         const missingEduLinks = new Set(
             (results || [])
-                .filter((j: any) => j.external_link && !j.education_levels)
+                .filter((j: any) => j.external_link && (!j.education_levels || j.requires_license === null))
                 .map((j: any) => j.external_link)
         );
         const newDocs: any[] = [];
@@ -6062,6 +6098,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                                 education_levels: edu.education_levels,
                                 education_requirement: edu.education_requirement,
                                 accepted_majors: edu.accepted_majors,
+                                requires_license: edu.requires_license,
+                                license_name: edu.license_name,
                             });
                         }
                         continue;
@@ -6082,6 +6120,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                         education_levels: edu.education_levels,
                         education_requirement: edu.education_requirement,
                         accepted_majors: edu.accepted_majors,
+                        requires_license: edu.requires_license,
+                        license_name: edu.license_name,
                         metadata: {
                             ministry: item.ministry,
                             department: item.department,
@@ -6094,6 +6134,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                             education_levels: edu.education_levels,
                             education_requirement: edu.education_requirement,
                             accepted_majors: edu.accepted_majors,
+                            requires_license: edu.requires_license,
+                            license_name: edu.license_name,
                             announcement_pdf: item.fileName || "",
                         },
                         created_at: new Date().toISOString(),
@@ -6168,7 +6210,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
             addLog(`[System] Backfilling education columns for ${updateEduOps.length} existing jobs...`);
             const updateStmt = env.DB.prepare(`
                 UPDATE news
-                SET education_levels = ?, education_requirement = ?, accepted_majors = ?, updated_at = ?
+                SET education_levels = ?, education_requirement = ?, accepted_majors = ?, requires_license = ?, license_name = ?, updated_at = ?
                 WHERE external_link = ?
             `);
             const nowStr = new Date().toISOString();
@@ -6177,6 +6219,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                     op.education_levels,
                     op.education_requirement,
                     op.accepted_majors,
+                    op.requires_license ? 1 : 0,
+                    op.license_name || "",
                     nowStr,
                     op.external_link
                 )
@@ -6187,8 +6231,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
         if (newDocs.length > 0) {
             addLog(`[System] Batch inserting ${newDocs.length} new records into D1...`);
             const stmt = env.DB.prepare(`
-                INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, education_levels, education_requirement, accepted_majors, requires_license, license_name, metadata, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `);
             const batch = newDocs.map((doc: any) =>
                 stmt.bind(
@@ -6205,6 +6249,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                     doc.education_levels || "",
                     doc.education_requirement || "",
                     doc.accepted_majors || "",
+                    doc.requires_license ? 1 : 0,
+                    doc.license_name || "",
                     JSON.stringify(doc.metadata),
                     doc.created_at,
                     doc.updated_at
@@ -6296,6 +6342,8 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
             education_levels: rowLevels,
             education_requirement: row.education_requirement || "",
             accepted_majors: row.accepted_majors || "",
+            requires_license: Boolean(Number(row.requires_license ?? meta?.requires_license ?? 0)),
+            license_name: row.license_name || meta?.license_name || "",
             match_type: keywordHits > 0 ? "exact" : "level",
             hit_terms: hitTerms.slice(0, 4),
             score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
@@ -6307,7 +6355,7 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
 async function findMatchingJobsForQualification(db: D1Database, qual: any) {
     const keywords = buildQualificationKeywords(qual);
     const { results: jobRows } = await db.prepare(
-        `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at
+        `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, requires_license, license_name, metadata, created_at
          FROM news
          WHERE category = 'งานราชการ' AND status = 'published'
          ORDER BY datetime(created_at) DESC

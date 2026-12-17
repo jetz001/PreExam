@@ -567,15 +567,25 @@ export default function Accreditation() {
                             className="block rounded-2xl border border-white/15 bg-white/10 hover:bg-white/20 p-4 transition-all no-underline text-white"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                                  job.match_type === 'exact'
-                                    ? 'bg-emerald-500 text-white'
-                                    : 'bg-amber-400 text-slate-900'
-                                }`}
-                              >
-                                {job.match_type === 'exact' ? 'ตรงสาขา/ทาง' : 'ตรงระดับวุฒิ (เช็กประกาศ)'}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                                    job.match_type === 'exact'
+                                      ? 'bg-emerald-500 text-white'
+                                      : 'bg-amber-400 text-slate-900'
+                                  }`}
+                                >
+                                  {job.match_type === 'exact' ? 'ตรงสาขา/ทาง' : 'ตรงระดับวุฒิ (เช็กประกาศ)'}
+                                </span>
+                                {job.requires_license && (
+                                  <span
+                                    title={job.license_name || 'ตำแหน่งนี้ต้องมีใบอนุญาตประกอบวิชาชีพ'}
+                                    className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-500/90 text-white"
+                                  >
+                                    ติดใบประกอบวิชาชีพ
+                                  </span>
+                                )}
+                              </div>
                               {job.vacancy_count > 0 && (
                                 <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300">
                                   <Users size={13} />
@@ -596,6 +606,11 @@ export default function Accreditation() {
                             {job.accepted_majors && (
                               <div className="text-[11px] text-emerald-200 mt-1.5 line-clamp-1">
                                 วุฒิที่ระบุ: {job.accepted_majors}
+                              </div>
+                            )}
+                            {job.requires_license && job.license_name && (
+                              <div className="text-[11px] text-rose-200 mt-1 line-clamp-1">
+                                ต้องมีใบประกอบวิชาชีพ: {job.license_name}
                               </div>
                             )}
                           </Link>
