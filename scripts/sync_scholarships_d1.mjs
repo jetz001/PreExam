@@ -30,6 +30,7 @@ function decodePageText(raw, isUis = false) {
     s = s.replace(/เปัน/g, "เป็น").replace(/เหใน/g, "เห็น").replace(/สำเรใจ/g, "สำเร็จ");
   }
   s = s.replace(/\u0E4D\u0E32/g, "ำ");
+  s = s.replace(/ไม่\s*ต\s*่?\s*[ำํ]า?\s*กว่า/g, "ไม่ต่ำกว่า").replace(/ไม่ต่\s*ำกว่\s*ำ/g, "ไม่ต่ำกว่า");
   if (isUis) {
     // UIS PDF uses 'ำ' (U+0E33) as 'า' in almost every Thai word (e.g. กำร -> การ, ข้ำรำชกำร -> ข้าราชการ, ศึกษำ -> ศึกษา)
     s = s
@@ -86,7 +87,7 @@ function decodePageText(raw, isUis = false) {
   const thDigits = "๐๑๒๓๔๕๖๗๘๙";
   s = s.replace(/[๐-๙]/g, (d) => String(thDigits.indexOf(d)));
   s = s.replace(/(\d{5,7})\s+(\d{1,3})\b/g, "$1$2");
-  s = s.replace(/(\d\.)\s+(\d{2})/g, "$1$2");
+  s = s.replace(/(\d)\s*\.\s*(\d{2})/g, "$1.$2");
   s = s.replace(/\s+/g, " ").trim();
   return s;
 }
