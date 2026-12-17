@@ -398,7 +398,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
               </div>
 
               <div className="relative z-10 grid grid-cols-12 items-center gap-3">
-                <div className="col-span-8 space-y-1.5">
+                <div className="col-span-7 space-y-1.5">
                   <div className="text-sm font-black text-slate-900 line-clamp-2 leading-snug">
                     {activeNews?.title || 'เลือกข่าวเพื่อดูตัวอย่าง'}
                   </div>
@@ -406,11 +406,11 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                     {activeNews?.agency || 'สำนักงาน ก.พ.'}
                   </div>
                 </div>
-                <div className="col-span-4 flex justify-center">
+                <div className="col-span-5 flex justify-center items-end">
                   <TransparentPortraitImg
                     src={previewPortrait}
                     alt="Hero layer preview"
-                    className="h-28 w-auto object-contain drop-shadow"
+                    className="h-36 sm:h-40 w-auto object-contain drop-shadow"
                   />
                 </div>
               </div>

@@ -262,8 +262,8 @@ export default function LandingNewsHeroSection({
                 </div>
 
                 {/* Split Content: Left News Info, Right Hero Portrait Layered on Top */}
-                <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 items-center gap-6 px-6 pt-5 pb-6 sm:px-10 sm:pt-6 sm:pb-8">
-                  <div className="md:col-span-8 space-y-4">
+                <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 items-end gap-6 px-6 pt-5 pb-0 sm:px-10 sm:pt-6">
+                  <div className="md:col-span-7 space-y-4 pb-6 sm:pb-8 self-center">
                     {currentNews.agency && (
                       <div className="inline-flex items-center gap-2 rounded-full bg-white/75 border border-white px-3 py-1 text-xs sm:text-sm font-bold text-slate-700 shadow-sm">
                         <span>{currentNews.agency}</span>
@@ -300,11 +300,11 @@ export default function LandingNewsHeroSection({
                   </div>
 
                   {/* Hero Portrait Layered on Top of Background */}
-                  <div className="md:col-span-4 flex items-end justify-center relative min-h-[210px] sm:min-h-[250px]">
+                  <div className="md:col-span-5 flex items-end justify-center relative min-h-[260px] sm:min-h-[320px]">
                     <TransparentPortraitImg
                       src={portraitSrc}
                       alt={currentNews.title || theme.title}
-                      className="relative z-10 h-56 sm:h-64 w-auto object-contain drop-shadow-[0_14px_24px_rgba(15,23,42,0.22)] select-none pointer-events-none"
+                      className="relative z-10 h-72 sm:h-80 lg:h-[340px] w-auto object-contain object-bottom drop-shadow-[0_14px_24px_rgba(15,23,42,0.22)] select-none pointer-events-none"
                     />
                   </div>
                 </div>

@@ -3775,9 +3775,10 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 for (const modelId of cfModels) {
                     if (imgBytes) break;
                     try {
+                        const randomSeed = Math.floor(Math.random() * 2147483647);
                         const aiInput = modelId.includes("flux")
-                            ? { prompt: finalPrompt, steps: 6 }
-                            : { prompt: finalPrompt };
+                            ? { prompt: finalPrompt, steps: 6, seed: randomSeed }
+                            : { prompt: finalPrompt, seed: randomSeed };
                         const aiRes: any = await env.AI.run(modelId as any, aiInput);
                         if (aiRes instanceof ReadableStream) {
                             imgBytes = new Uint8Array(await new Response(aiRes).arrayBuffer());
