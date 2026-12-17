@@ -18,6 +18,7 @@ import {
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
 import LandingHeroCardsPanel from './LandingHeroCardsPanel';
+import { removeStudioBackgroundToBlob } from '../../utils/removePortraitBg';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
@@ -62,6 +63,7 @@ export default function HeroPortraitsTab() {
   const [bgSection, setBgSection] = useState('general');
   const [bgLabel, setBgLabel] = useState('');
   const [bgPrompt, setBgPrompt] = useState(DEFAULT_BG_PROMPTS.general);
+  const [batchRemovingBg, setBatchRemovingBg] = useState(false);
 
   const { data: allHeroAssets = [], isLoading: loadingPortraits } = useQuery({
     queryKey: ['hero_portraits'],
@@ -96,8 +98,17 @@ export default function HeroPortraitsTab() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (selectedFile) {
+        let uploadFile = selectedFile;
+        try {
+          const objUrl = URL.createObjectURL(selectedFile);
+          const pngBlob = await removeStudioBackgroundToBlob(objUrl);
+          URL.revokeObjectURL(objUrl);
+          if (pngBlob) {
+            uploadFile = new File([pngBlob], 'portrait-nobg.png', { type: 'image/png' });
+          }
+        } catch {}
         const fd = new FormData();
-        fd.append('file', selectedFile);
+        fd.append('file', uploadFile);
         fd.append('label', label || 'ข้าราชการหญิง');
         fd.append('ministry_tag', ministryTag);
         fd.append('sort_order', String(sortOrder || 0));
@@ -177,11 +188,26 @@ export default function HeroPortraitsTab() {
         sort_order: Number(sortOrder) || 0,
         prompt: aiPrompt.trim() || DEFAULT_HERO_PROMPT,
       }),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
+      const created = res?.data;
+      if (created?.id && created?.image_url) {
+        try {
+          const pngBlob = await removeStudioBackgroundToBlob(created.image_url);
+          if (pngBlob) {
+            const fd = new FormData();
+            fd.append('file', new File([pngBlob], `portrait-${created.id}.png`, { type: 'image/png' }));
+            fd.append('label', created.label || 'ข้าราชการหญิง AI');
+            fd.append('ministry_tag', created.ministry_tag || '');
+            fd.append('sort_order', String(created.sort_order ?? 0));
+            fd.append('is_active', String(created.is_active ?? 1));
+            await adminApi.updateHeroPortrait(created.id, fd);
+          }
+        } catch {}
+      }
       queryClient.invalidateQueries(['hero_portraits']);
       queryClient.invalidateQueries(['hero_top5_preview']);
       const via = res?.provider === 'huggingface_flux' ? 'Hugging Face FLUX' : 'Cloudflare AI';
-      toast.success(`เจนรูป (${via}) และอัปเข้า R2/D1 สำเร็จ!`);
+      toast.success(`เจนรูป (${via}) ลบพื้นหลัง & อัปเข้าคลังสำเร็จ!`);
       resetForm();
     },
     onError: (err) => {
@@ -210,6 +236,34 @@ export default function HeroPortraitsTab() {
       toast.error(err?.response?.data?.message || 'เจนภาพพื้นหลังไม่สำเร็จ');
     },
   });
+
+  const handleBatchRemovePortraitBg = async () => {
+    if (!portraits.length || batchRemovingBg) return;
+    setBatchRemovingBg(true);
+    let updated = 0;
+    try {
+      for (const item of portraits) {
+        if (!item?.image_url) continue;
+        try {
+          const pngBlob = await removeStudioBackgroundToBlob(item.image_url);
+          if (!pngBlob) continue;
+          const fd = new FormData();
+          fd.append('file', new File([pngBlob], `portrait-${item.id}.png`, { type: 'image/png' }));
+          fd.append('label', item.label || 'ข้าราชการหญิง');
+          fd.append('ministry_tag', item.ministry_tag || '');
+          fd.append('sort_order', String(item.sort_order ?? 0));
+          fd.append('is_active', String(item.is_active ?? 1));
+          await adminApi.updateHeroPortrait(item.id, fd);
+          updated++;
+        } catch {}
+      }
+      queryClient.invalidateQueries(['hero_portraits']);
+      queryClient.invalidateQueries(['hero_top5_preview']);
+      toast.success(`ลบพื้นหลังสำเร็จ ${updated}/${portraits.length} รูป!`);
+    } finally {
+      setBatchRemovingBg(false);
+    }
+  };
 
   const startEdit = (item) => {
     setEditingItem(item);
@@ -519,10 +573,21 @@ export default function HeroPortraitsTab() {
 
       {/* Portraits Pool Grid */}
       <div className="rounded-2xl bg-white/90 p-5 border border-slate-200/80 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h3 className="text-base font-bold text-slate-900">
             คลังรูปฮีโร่ทั้งหมด ({portraits.length} รูป)
           </h3>
+          {portraits.length > 0 && (
+            <button
+              type="button"
+              disabled={batchRemovingBg}
+              onClick={handleBatchRemovePortraitBg}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60 cursor-pointer"
+            >
+              <Sparkles size={13} />
+              <span>{batchRemovingBg ? 'กำลังลบพื้นหลังทุกรูป...' : 'ลบพื้นหลังทุกรูปในคลัง (PNG โปร่งใส)'}</span>
+            </button>
+          )}
         </div>
 
         {loadingPortraits ? (

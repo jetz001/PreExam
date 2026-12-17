@@ -11,6 +11,7 @@ import {
   Pin,
   Sparkles,
 } from 'lucide-react';
+import TransparentPortraitImg from '../common/TransparentPortraitImg';
 
 const THEME_CONFIG = {
   general: {
@@ -300,10 +301,10 @@ export default function LandingNewsHeroSection({
 
                   {/* Hero Portrait Layered on Top of Background */}
                   <div className="md:col-span-4 flex items-end justify-center relative min-h-[210px] sm:min-h-[250px]">
-                    <img
+                    <TransparentPortraitImg
                       src={portraitSrc}
                       alt={currentNews.title || theme.title}
-                      className="relative z-10 h-56 sm:h-64 w-auto object-contain drop-shadow-[0_14px_24px_rgba(15,23,42,0.18)] mix-blend-multiply select-none pointer-events-none"
+                      className="relative z-10 h-56 sm:h-64 w-auto object-contain drop-shadow-[0_14px_24px_rgba(15,23,42,0.22)] select-none pointer-events-none"
                     />
                   </div>
                 </div>

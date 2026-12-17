@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
+import TransparentPortraitImg from '../../components/common/TransparentPortraitImg';
 
 const isScholarshipNews = (item) => {
   if (!item) return false;
@@ -406,10 +407,10 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                   </div>
                 </div>
                 <div className="col-span-4 flex justify-center">
-                  <img
+                  <TransparentPortraitImg
                     src={previewPortrait}
                     alt="Hero layer preview"
-                    className="h-28 w-auto object-contain mix-blend-multiply drop-shadow"
+                    className="h-28 w-auto object-contain drop-shadow"
                   />
                 </div>
               </div>
