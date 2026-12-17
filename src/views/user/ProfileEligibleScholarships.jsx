@@ -11,11 +11,14 @@ import {
   FileText,
   GraduationCap,
   Save,
+  Search,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import userService from '../../services/userService';
+import publicService from '../../services/publicService';
 
 const PROGRAM_TABS = [
   { key: 'all', label: 'ทั้งหมด' },
@@ -27,6 +30,10 @@ const PROGRAM_TABS = [
 
 const COMMON_OCSC_MAJORS = [
   'วิศวกรรมศาสตร์',
+  'เทคโนโลยีการจัดการทางวิศวกรรม',
+  'การจัดการทางวิศวกรรม',
+  'เทคโนโลยีอุตสาหกรรม',
+  'การจัดการเทคโนโลยี',
   'วิศวกรรมวัสดุ',
   'วิศวกรรมโยธา',
   'วิศวกรรมไฟฟ้า',
@@ -165,11 +172,69 @@ export default function ProfileEligibleScholarships() {
   const [bachelorDegree, setBachelorDegree] = useState('');
   const [hasMaster, setHasMaster] = useState(false);
   const [masterMajor, setMasterMajor] = useState('');
+  const [masterGpax, setMasterGpax] = useState('');
   const [isStudying, setIsStudying] = useState(false);
   const [studyingLevel, setStudyingLevel] = useState('ป.ตรี ปีสุดท้าย');
   const [age, setAge] = useState('');
   const [gpax, setGpax] = useState('');
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
+
+  // OCSC e-Accreditation Lookup Modal
+  const [ocscTarget, setOcscTarget] = useState(null); // 'bachelor' | 'master' | null
+  const [ocscBranch, setOcscBranch] = useState('');
+  const [ocscUni, setOcscUni] = useState('');
+  const [ocscLoading, setOcscLoading] = useState(false);
+  const [ocscResults, setOcscResults] = useState([]);
+
+  const openOcscLookup = (target) => {
+    setOcscTarget(target);
+    setOcscBranch(target === 'master' ? masterMajor : bachelorMajor);
+    setOcscUni('');
+    setOcscResults([]);
+  };
+
+  const handleOcscSearch = async (e) => {
+    e.preventDefault();
+    if (!ocscBranch.trim() && !ocscUni.trim()) {
+      toast.error('กรุณากรอกชื่อสาขาวิชา หรือชื่อมหาวิทยาลัยอย่างน้อย 1 ช่อง');
+      return;
+    }
+    setOcscLoading(true);
+    try {
+      const res = await publicService.searchAccreditation({
+        isGov: true,
+        isPrivate: true,
+        level: ocscTarget === 'master' ? 9 : 8,
+        university: ocscUni.trim(),
+        faculty: '',
+        degree: '',
+        branch: ocscBranch.trim(),
+        isLetter: false,
+      });
+      if (res?.success) {
+        const list = Array.isArray(res.data) ? res.data : [];
+        setOcscResults(list);
+        if (list.length === 0) toast('ไม่พบหลักสูตรในฐาน ก.พ. ลองใช้คำค้นที่สั้นลงหรือเลือกจาก Dropdown ได้เลยครับ');
+      }
+    } catch {
+      toast.error('เชื่อมต่อระบบ ก.พ. ไม่สำเร็จ');
+    } finally {
+      setOcscLoading(false);
+    }
+  };
+
+  const selectOcscItem = (item) => {
+    const chosenBranch = item.branch || item.degree || '';
+    if (ocscTarget === 'master') {
+      setHasMaster(true);
+      setMasterMajor(chosenBranch);
+    } else {
+      setBachelorMajor(chosenBranch);
+      if (item.degree) setBachelorDegree(item.degree);
+    }
+    setOcscTarget(null);
+    toast.success(`เลือกสาขา "${chosenBranch}" แล้ว`);
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -188,6 +253,7 @@ export default function ProfileEligibleScholarships() {
         setBachelorDegree(prof.bachelor_degree || '');
         setHasMaster(Boolean(prof.has_master));
         setMasterMajor(prof.master_major || '');
+        setMasterGpax(prof.master_gpax ? String(prof.master_gpax) : '');
         setIsStudying(Boolean(prof.is_studying));
         setStudyingLevel(prof.studying_level || 'ป.ตรี ปีสุดท้าย');
         setAge(prof.age ? String(prof.age) : '');
@@ -227,6 +293,7 @@ export default function ProfileEligibleScholarships() {
         bachelor_degree: bachelorDegree.trim(),
         has_master: hasMaster,
         master_major: hasMaster ? masterMajor.trim() : '',
+        master_gpax: hasMaster && masterGpax ? Number(masterGpax) : null,
         is_studying: isStudying,
         studying_level: isStudying ? studyingLevel : '',
         age: age ? Number(age) : null,
@@ -304,9 +371,19 @@ export default function ProfileEligibleScholarships() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Bachelor */}
           <div>
-            <label className="block text-xs font-bold text-white/85 mb-1.5">
-              วุฒิ ป.ตรี (พิมพ์หรือเลือกจากรายการสาขาวิชา)
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold text-white/85">
+                วุฒิ ป.ตรี (พิมพ์หรือเลือกจากรายการสาขาวิชา)
+              </label>
+              <button
+                type="button"
+                onClick={() => openOcscLookup('bachelor')}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:underline cursor-pointer"
+              >
+                <Search size={11} />
+                <span>ค้นหาจากฐาน ก.พ.</span>
+              </button>
+            </div>
             <MajorCombobox
               value={bachelorMajor}
               onChange={setBachelorMajor}
@@ -346,7 +423,7 @@ export default function ProfileEligibleScholarships() {
 
           <div>
             <label className="block text-xs font-bold text-white/85 mb-1.5">
-              เกรดเฉลี่ยสะสม (GPAX)
+              เกรดเฉลี่ยสะสม ป.ตรี (GPAX)
             </label>
             <input
               type="number"
@@ -401,22 +478,49 @@ export default function ProfileEligibleScholarships() {
           </div>
 
           <div className="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-3">
-            <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasMaster}
-                onChange={(e) => setHasMaster(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#ffcc00]"
-              />
-              <span>ฉันมีวุฒิปริญญาโท (ป.โท) แล้ว</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasMaster}
+                  onChange={(e) => setHasMaster(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#ffcc00]"
+                />
+                <span>ฉันมีวุฒิปริญญาโท (ป.โท) แล้ว</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => openOcscLookup('master')}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:underline cursor-pointer"
+              >
+                <Search size={11} />
+                <span>ค้นหา ป.โท จากฐาน ก.พ.</span>
+              </button>
+            </div>
             {hasMaster && (
-              <MajorCombobox
-                value={masterMajor}
-                onChange={setMasterMajor}
-                placeholder="พิมพ์หรือกดเลือกสาขา ป.โท เช่น วิศวกรรมวัสดุ, บริหารธุรกิจ"
-                inputClassName="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
-              />
+              <div className="space-y-2.5">
+                <MajorCombobox
+                  value={masterMajor}
+                  onChange={setMasterMajor}
+                  placeholder="พิมพ์หรือกดเลือกสาขา ป.โท เช่น เทคโนโลยีการจัดการทางวิศวกรรม"
+                  inputClassName="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+                />
+                <div>
+                  <label className="block text-[11px] font-bold text-white/80 mb-1">
+                    เกรดเฉลี่ยสะสม ป.โท (GPAX ป.โท — ใช้เทียบทุน ป.เอก)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="4"
+                    value={masterGpax}
+                    onChange={(e) => setMasterGpax(e.target.value)}
+                    placeholder="เช่น 3.50"
+                    className="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+                  />
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -582,6 +686,69 @@ export default function ProfileEligibleScholarships() {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* OCSC e-Accreditation Lookup Modal */}
+      {ocscTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-3xl border border-white/20 bg-[#1e0b36] p-6 text-white shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base sm:text-lg font-black flex items-center gap-2">
+                <Search size={18} className="text-amber-300" />
+                <span>ค้นหาวุฒิ {ocscTarget === 'master' ? 'ป.โท' : 'ป.ตรี'} จากฐานข้อมูล ก.พ.</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOcscTarget(null)}
+                className="rounded-full p-1.5 text-white/70 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleOcscSearch} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={ocscBranch}
+                onChange={(e) => setOcscBranch(e.target.value)}
+                placeholder="ชื่อสาขาวิชา เช่น วิศวกรรม, การจัดการ"
+                className="rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={ocscUni}
+                onChange={(e) => setOcscUni(e.target.value)}
+                placeholder="มหาวิทยาลัย (ไม่บังคับ) เช่น สุโขทัย"
+                className="rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={ocscLoading}
+                className="sm:col-span-2 rounded-xl bg-[#ffcc00] py-2 text-xs sm:text-sm font-black text-[#1a0533] hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              >
+                {ocscLoading ? 'กำลังค้นหาจาก ก.พ....' : 'ค้นหาหลักสูตรจาก ก.พ.'}
+              </button>
+            </form>
+
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+              {ocscResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => selectOcscItem(item)}
+                  className="w-full text-left rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 p-3 transition-colors cursor-pointer"
+                >
+                  <div className="text-xs sm:text-sm font-extrabold text-amber-200">
+                    {item.degree} {item.branch ? `(${item.branch})` : ''}
+                  </div>
+                  <div className="text-[11px] text-white/75 mt-0.5">
+                    {item.university} {item.faculty ? `• ${item.faculty}` : ''}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

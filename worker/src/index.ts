@@ -4559,11 +4559,16 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
 
             const ageNum = Number(body.age);
             const gpaxNum = Number(body.gpax);
+            const masterGpaxNum = Number(body.master_gpax);
             const profile = {
                 bachelor_major: String(body.bachelor_major || "").trim(),
                 bachelor_degree: String(body.bachelor_degree || "").trim(),
                 has_master: Boolean(body.has_master),
                 master_major: body.has_master ? String(body.master_major || "").trim() : "",
+                master_gpax:
+                    body.has_master && Number.isFinite(masterGpaxNum) && masterGpaxNum > 0
+                        ? Math.min(4, Math.round(masterGpaxNum * 100) / 100)
+                        : null,
                 is_studying: Boolean(body.is_studying),
                 studying_level: body.is_studying ? String(body.studying_level || "ป.ตรี ปีสุดท้าย").trim() : "",
                 age: Number.isFinite(ageNum) && ageNum > 0 ? Math.round(ageNum) : null,
@@ -6920,7 +6925,8 @@ async function ensureScholarshipSchema(db: D1Database) {
 
 function matchScholarshipsForProfile(rows: any[], profile: any, qual: any, hasLicense: boolean) {
     const userAge = Number(profile?.age) || 0;
-    const userGpax = Number(profile?.gpax) || 0;
+    const bachGpax = Number(profile?.gpax) || 0;
+    const masterGpax = Number(profile?.master_gpax) || 0;
     const isStudying = Boolean(profile?.is_studying);
     const studyingLevel = String(profile?.studying_level || "");
     const hasMaster = Boolean(profile?.has_master);
@@ -6979,8 +6985,9 @@ function matchScholarshipsForProfile(rows: any[], profile: any, qual: any, hasLi
         // 3. Age check
         if (maxAge > 0 && userAge > 0 && userAge > maxAge) continue;
 
-        // 4. GPAX check
-        if (minGpax > 0 && userGpax > 0 && userGpax + 1e-9 < minGpax) continue;
+        // 4. GPAX check (use Master's GPAX for scholarships accepting Master's when user holds Master's)
+        const effectiveGpax = acceptsMaster && hasMaster && masterGpax > 0 ? masterGpax : bachGpax;
+        if (minGpax > 0 && effectiveGpax > 0 && effectiveGpax + 1e-9 < minGpax) continue;
 
         // 5. License check (soft tag if missing, or skip if strict? Keep with warning badge so user sees license requirement)
         const haystack = `${r.accepted_majors || ""} ${r.required_education || ""} ${r.title || ""}`.toLowerCase();
