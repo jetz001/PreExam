@@ -10,6 +10,7 @@ import {
   MessageSquare,
   BookOpen,
   Newspaper,
+  GraduationCap,
   ShoppingBag,
   Crown,
   Mail,
@@ -41,6 +42,7 @@ const NAV_LINKS = [
   { path: '/community',       label: 'ชุมชน',         color: '#22c55e', Icon: MessageSquare },
   { path: '/learning-center', label: 'ศูนย์เรียนรู้', color: '#f59e0b', Icon: BookOpen },
   { path: '/news',            label: 'ข่าวสอบ',       color: '#3b82f6', Icon: Newspaper },
+  { path: '/accreditation',   label: 'เช็กวุฒิ ก.พ.',  color: '#06b6d4', Icon: GraduationCap },
   { path: '/shop',            label: 'ร้านค้า',       color: '#fbbf24', Icon: ShoppingBag },
 ];
 

@@ -4016,6 +4016,162 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             });
         }
 
+        // /api/public/accreditation/levels
+        if (url.pathname === "/api/public/accreditation/levels" && request.method === "GET") {
+            try {
+                const res = await fetch("https://accreditation.ocsc.go.th/accreditationapi/educationlevels", {
+                    headers: { "Accept": "application/json" },
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    return json({ success: true, data });
+                }
+            } catch {}
+            return json({
+                success: true,
+                data: Object.entries(OCSC_EDU_LEVEL_MAP).map(([id, level]) => ({ id: Number(id), level })),
+            });
+        }
+
+        // /api/public/accreditation/search
+        if (url.pathname === "/api/public/accreditation/search" && request.method === "POST") {
+            const body = await readJson(request);
+            const payload = {
+                isGov: body?.isGov !== false,
+                isPrivate: body?.isPrivate !== false,
+                level: Number(body?.level) || 8,
+                university: String(body?.university || "").trim(),
+                faculty: String(body?.faculty || "").trim(),
+                degree: String(body?.degree || "").trim(),
+                branch: String(body?.branch || "").trim(),
+                isLetter: Boolean(body?.isLetter),
+            };
+            try {
+                const res = await fetch("https://accreditation.ocsc.go.th/accreditationapi/curriculums/search", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                if (!res.ok) {
+                    return json({ success: false, message: `OCSC API returned ${res.status}` }, { status: 502 });
+                }
+                const data: any = await res.json();
+                const list = Array.isArray(data) ? data : (Array.isArray(data?.value) ? data.value : []);
+                return json({ success: true, data: list, count: data?.Count ?? list.length });
+            } catch (err: any) {
+                return json({ success: false, message: err?.message || "Failed to connect to OCSC API" }, { status: 502 });
+            }
+        }
+
+        // /api/public/accreditation/detail/:id
+        const accDetailMatch = url.pathname.match(/^\/api\/public\/accreditation\/detail\/(\d+)$/);
+        if (accDetailMatch && request.method === "GET") {
+            const accId = accDetailMatch[1];
+            try {
+                const res = await fetch(`https://accreditation.ocsc.go.th/accreditationapi/curriculums/${accId}`, {
+                    headers: { "Accept": "application/json" },
+                });
+                if (!res.ok) {
+                    return json({ success: false, message: `OCSC API returned ${res.status}` }, { status: 502 });
+                }
+                const item: any = await res.json();
+                const rawAcc3 = String(item?.accreditation3 || "").trim();
+                const parts = rawAcc3 ? rawAcc3.split("|").map((s: string) => s.trim()).filter(Boolean) : [];
+                const majorField = parts.find((p: string) => p.startsWith("สาขาวิชา")) || parts[0] || "";
+                const tracks = parts.filter((p: string) => p !== majorField);
+                return json({
+                    success: true,
+                    data: {
+                        ...item,
+                        majorField,
+                        tracks,
+                    },
+                });
+            } catch (err: any) {
+                return json({ success: false, message: err?.message || "Failed to fetch curriculum detail" }, { status: 502 });
+            }
+        }
+
+        // /api/public/accreditation/match-jobs
+        if (url.pathname === "/api/public/accreditation/match-jobs" && request.method === "GET") {
+            const level = String(url.searchParams.get("level") || "").trim();
+            const major = String(url.searchParams.get("major") || "").trim();
+            const tracksRaw = String(url.searchParams.get("tracks") || "").trim();
+            const branch = String(url.searchParams.get("branch") || "").trim();
+
+            const normalizeKw = (s: string) =>
+                s.replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
+
+            const keywords = new Set<string>();
+            for (const raw of [major, branch, ...tracksRaw.split(",")]) {
+                const cleaned = normalizeKw(raw);
+                if (cleaned.length >= 2) keywords.add(cleaned);
+                // Also split multi-word phrases into meaningful tokens (>= 3 chars)
+                for (const tok of cleaned.split(/[\s/()]+/)) {
+                    if (tok.length >= 3) keywords.add(tok);
+                }
+            }
+
+            const { results: jobRows } = await env.DB.prepare(
+                `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at
+                 FROM news
+                 WHERE category = 'งานราชการ' AND status = 'published'
+                 ORDER BY datetime(created_at) DESC
+                 LIMIT 300`
+            ).all();
+
+            const now = new Date();
+            const matched: any[] = [];
+            for (const row of (jobRows || []) as any[]) {
+                const deadline = parseThaiDeadline(row.application_end || "");
+                if (deadline && deadline < now) continue;
+
+                let meta: any = {};
+                if (typeof row.metadata === "string") {
+                    try { meta = JSON.parse(row.metadata); } catch {}
+                } else if (row.metadata && typeof row.metadata === "object") {
+                    meta = row.metadata;
+                }
+
+                const rowLevels = String(row.education_levels || meta?.education_levels || "");
+                const levelMatched = !level || !rowLevels || rowLevels.includes(level);
+                if (!levelMatched) continue;
+
+                const searchHaystack = `${row.title || ""} ${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
+                let keywordHits = 0;
+                const hitTerms: string[] = [];
+                for (const kw of keywords) {
+                    if (searchHaystack.includes(kw)) {
+                        keywordHits++;
+                        hitTerms.push(kw);
+                    }
+                }
+
+                const isGeneralAnnouncement = /ตามประกาศ|ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
+                if (keywordHits > 0 || (level && rowLevels.includes(level) && isGeneralAnnouncement)) {
+                    matched.push({
+                        id: row.id,
+                        title: row.title,
+                        agency: row.agency || meta?.department || "",
+                        ministry: meta?.ministry || "",
+                        position_type: meta?.position_type || "",
+                        vacancy_count: Number(meta?.vacancy_count) || 0,
+                        application_start: row.application_start || "",
+                        application_end: row.application_end || "",
+                        education_levels: rowLevels,
+                        education_requirement: row.education_requirement || "",
+                        accepted_majors: row.accepted_majors || "",
+                        match_type: keywordHits > 0 ? "exact" : "level",
+                        hit_terms: hitTerms.slice(0, 4),
+                        score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
+                    });
+                }
+            }
+
+            matched.sort((a, b) => b.score - a.score);
+            return json({ success: true, data: matched.slice(0, 30) });
+        }
+
         // /api/admin/landing-hero-cards
         if (url.pathname === "/api/admin/landing-hero-cards" && request.method === "GET") {
             const auth = await requireAdmin(request, env);

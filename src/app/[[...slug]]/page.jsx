@@ -11,6 +11,7 @@ export function generateStaticParams() {
     { slug: ['settings'] },
     { slug: ['community'] },
     { slug: ['news'] },
+    { slug: ['accreditation'] },
     { slug: ['admin'] },
     { slug: ['admin', 'businesses'] },
     { slug: ['admin', 'questions'] },

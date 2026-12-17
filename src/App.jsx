@@ -43,6 +43,7 @@ import MainLayout from './layouts/MainLayout';
 
 import Community from './views/Community';
 import News from './views/News';
+import Accreditation from './views/Accreditation';
 
 import NewsDetail from './views/NewsDetail';
 import AgencyJobs from './views/AgencyJobs';
@@ -204,6 +205,7 @@ function App() {
           <Route path="/learning-center/profile/:id" element={<BusinessProfile />} />
 
           <Route path="/news" element={<News />} />
+          <Route path="/accreditation" element={<Accreditation />} />
           <Route path="/news/agency/:agencyId" element={<AgencyJobs />} />
           <Route path="/news/:id" element={<NewsDetail />} />
           <Route path="/lobby" element={<Lobby />} />

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
     Search,
     X,
@@ -120,9 +121,18 @@ const News = () => {
                                 <Newspaper size={26} />
                             </div>
                             <div className="min-w-0">
-                                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-amber-200 mb-1.5">
-                                    <Sparkles size={11} />
-                                    <span>PreExam News & Careers</span>
+                                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-amber-200">
+                                        <Sparkles size={11} />
+                                        <span>PreExam News & Careers</span>
+                                    </div>
+                                    <Link
+                                        to="/accreditation"
+                                        className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-[#1a0533] text-[11px] font-black shadow hover:brightness-105 transition-all"
+                                    >
+                                        <GraduationCap size={12} />
+                                        <span>เช็กวุฒิ ก.พ. (สาขา/ทาง)</span>
+                                    </Link>
                                 </div>
                                 <h1 className="text-xl sm:text-2xl font-black text-white leading-tight break-words">
                                     ข่าวการสอบและเปิดรับสมัครงานราชการ
