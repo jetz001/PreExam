@@ -9,6 +9,7 @@ import {
     Users,
     ArrowDown,
     Sparkles,
+    GraduationCap,
 } from 'lucide-react';
 import newsService from '../services/newsService';
 import PlayfulNewsCard from '../components/news/PlayfulNewsCard';
@@ -22,6 +23,7 @@ const News = () => {
     const [tempSearch, setTempSearch] = useState('');
     const [loading, setLoading] = useState(true);
     const [visibleCount, setVisibleCount] = useState(6);
+    const [scholarshipVisibleCount, setScholarshipVisibleCount] = useState(6);
 
     // Jobs State
     const [agencyStats, setAgencyStats] = useState([]);
@@ -76,8 +78,20 @@ const News = () => {
         setSearchQuery('');
     };
 
-    const displayNews = newsList.slice(0, visibleCount);
-    const hasMore = newsList.length > visibleCount;
+    const isScholarshipNews = (item) => {
+        if (!item) return false;
+        if (item.category === 'ทุนการศึกษา') return true;
+        const haystack = `${item.title || ''} ${item.content || ''} ${item.external_link || ''}`;
+        return /ทุนการศึกษา|ทุนรัฐบาล|ทุน\s*UCAS|scholarship|scholar2\.ocsc\.go\.th/i.test(haystack);
+    };
+
+    const scholarshipNews = newsList.filter(isScholarshipNews);
+    const generalNews = newsList.filter((item) => !isScholarshipNews(item));
+
+    const displayNews = generalNews.slice(0, visibleCount);
+    const hasMore = generalNews.length > visibleCount;
+    const displayScholarships = scholarshipNews.slice(0, scholarshipVisibleCount);
+    const hasMoreScholarships = scholarshipNews.length > scholarshipVisibleCount;
 
     return (
         <div className="news-page">
@@ -249,10 +263,10 @@ const News = () => {
                                 </div>
                             ))}
                         </div>
-                    ) : newsList.length > 0 ? (
+                    ) : generalNews.length > 0 ? (
                         <>
                             {/* Hero Card */}
-                            {!searchQuery && <PlayfulNewsCard news={newsList[0]} isHero={true} />}
+                            {!searchQuery && <PlayfulNewsCard news={generalNews[0]} isHero={true} />}
 
                             {/* Grid Cards */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 mb-8 mt-6">
@@ -280,7 +294,7 @@ const News = () => {
                             </div>
                             <h3 className="text-lg font-bold text-white mb-1">ไม่พบข่าวสาร</h3>
                             <p className="text-sm text-white/75 mb-4">
-                                {searchQuery ? `ไม่พบข่าวที่ตรงกับ "${searchQuery}"` : 'ยังไม่มีข่าวสารในขณะนี้'}
+                                {searchQuery ? `ไม่พบข่าวที่ตรงกับ "${searchQuery}"` : 'ยังไม่มีข่าวทั่วไปในขณะนี้'}
                             </p>
                             {searchQuery && (
                                 <button
@@ -291,6 +305,64 @@ const News = () => {
                                     แสดงข่าวทั้งหมด
                                 </button>
                             )}
+                        </div>
+                    )}
+                </section>
+
+                {/* SCHOLARSHIP NEWS SECTION (BELOW GENERAL NEWS) */}
+                <section aria-labelledby="scholarship-news-heading" className="border-t border-white/15 pt-8">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                        <h2 id="scholarship-news-heading" className="font-extrabold text-white text-lg sm:text-xl flex items-center gap-2.5">
+                            <span className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 inline-flex items-center justify-center flex-shrink-0">
+                                <GraduationCap size={18} />
+                            </span>
+                            <span>ข่าวทุนการศึกษา</span>
+                        </h2>
+                        {!loading && scholarshipNews.length > 0 && (
+                            <span className="px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-bold">
+                                {scholarshipNews.length} ประกาศทุน
+                            </span>
+                        )}
+                    </div>
+
+                    {loading ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {[1, 2, 3].map((idx) => (
+                                <div key={idx} className="n-card h-44 animate-pulse space-y-3" aria-hidden="true">
+                                    <div className="h-5 w-24 bg-white/15 rounded-full" />
+                                    <div className="h-5 w-4/5 bg-white/15 rounded" />
+                                    <div className="h-4 w-2/3 bg-white/10 rounded mt-auto" />
+                                </div>
+                            ))}
+                        </div>
+                    ) : scholarshipNews.length > 0 ? (
+                        <>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 mb-8">
+                                {displayScholarships.map((news, index) => (
+                                    <PlayfulNewsCard key={news.id} news={news} index={index} />
+                                ))}
+                            </div>
+
+                            {hasMoreScholarships && (
+                                <button
+                                    type="button"
+                                    className="n-btn-more"
+                                    onClick={() => setScholarshipVisibleCount((v) => v + 6)}
+                                >
+                                    <span>โหลดข่าวทุนเพิ่มเติม</span>
+                                    <ArrowDown size={16} />
+                                </button>
+                            )}
+                        </>
+                    ) : (
+                        <div className="text-center py-12 px-4 rounded-3xl bg-white/10 backdrop-blur-md border border-white/15">
+                            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-300/30 text-amber-200 flex items-center justify-center mx-auto mb-3">
+                                <GraduationCap size={22} />
+                            </div>
+                            <h3 className="text-base font-bold text-white mb-1">ยังไม่มีข่าวทุนการศึกษา</h3>
+                            <p className="text-sm text-white/75">
+                                {searchQuery ? `ไม่พบข่าวทุนที่ตรงกับ "${searchQuery}"` : 'เมื่อมีประกาศทุนใหม่จาก ก.พ. ระบบจะนำมาแสดงที่นี่โดยอัตโนมัติ'}
+                            </p>
                         </div>
                     )}
                 </section>

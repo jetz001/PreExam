@@ -5709,13 +5709,15 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                         .map((t) => cleanOcscHtml(t || ""))
                         .filter(Boolean);
                     const content = textParts.join("\n\n") || pr.headline || "";
+                    const title = pr.headline || "ข่าวประชาสัมพันธ์ สำนักงาน ก.พ.";
+                    const isScholarship = /ทุนการศึกษา|ทุนรัฐบาล|^ทุน\b|\bทุน\b|scholarship|scholar2\.ocsc\.go\.th/i.test(`${title}\n${content}`);
 
                     prAdded++;
                     newDocs.push({
                         id: crypto.randomUUID(),
-                        title: pr.headline || "ข่าวประชาสัมพันธ์ สำนักงาน ก.พ.",
+                        title,
                         content,
-                        category: "ข่าวประชาสัมพันธ์",
+                        category: isScholarship ? "ทุนการศึกษา" : "ข่าวประชาสัมพันธ์",
                         agency: "สำนักงาน ก.พ.",
                         author: "ระบบอัตโนมัติ (OCSC)",
                         external_link: externalLink,
@@ -5725,7 +5727,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                         metadata: {
                             image_url: imageUrl,
                             extra_images: extraImages,
-                            source: "ocsc_pressrelease",
+                            source: isScholarship ? "ocsc_scholarship" : "ocsc_pressrelease",
                             create_date_print: pr.createDatePrint || "",
                         },
                         created_at: new Date().toISOString(),
