@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Layers,
   Plus,
   RefreshCw,
   Sparkles,
@@ -33,6 +34,7 @@ const DEFAULT_BG_PROMPTS = {
 
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
+  const [subTab, setSubTab] = useState('cards'); // 'cards' | 'portraits' | 'backgrounds'
   const [editingItem, setEditingItem] = useState(null);
   const [label, setLabel] = useState('');
   const [ministryTag, setMinistryTag] = useState('');
@@ -212,7 +214,57 @@ export default function HeroPortraitsTab() {
 
   return (
     <div className="space-y-6">
-      {/* Live Top 5 Automation Preview */}
+      {/* Sub-Navigation Pills */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white/90 backdrop-blur-sm p-2.5 border border-slate-200/80 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setSubTab('cards')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            subTab === 'cards'
+              ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Layers size={16} />
+          <span>การ์ดฮีโร่และคลัง</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('portraits')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            subTab === 'portraits'
+              ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Users size={16} />
+          <span>ฮีโร่หญิงและคลัง ({portraits.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('backgrounds')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            subTab === 'backgrounds'
+              ? 'bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <ImageIcon size={16} />
+          <span>พื้นหลังและคลัง ({backgrounds.length})</span>
+        </button>
+      </div>
+
+      {/* Sub-Tab 1: Landing Hero Card Generator & Library */}
+      {subTab === 'cards' && (
+        <LandingHeroCardsPanel portraits={portraits} backgrounds={backgrounds} />
+      )}
+
+      {/* Sub-Tab 2: Female Hero Portraits & Library */}
+      {subTab === 'portraits' && (
+        <>
+          {/* Live Top 5 Automation Preview */}
       <div className="rounded-2xl bg-white/90 backdrop-blur-sm p-5 border border-slate-200/80 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
@@ -284,9 +336,6 @@ export default function HeroPortraitsTab() {
           </div>
         )}
       </div>
-
-      {/* Landing Hero Card Generator for General News & Scholarships */}
-      <LandingHeroCardsPanel portraits={portraits} backgrounds={backgrounds} />
 
       {/* Add / Edit Portrait Form */}
       <form
@@ -536,8 +585,13 @@ export default function HeroPortraitsTab() {
           </div>
         )}
       </div>
+        </>
+      )}
 
-      {/* Add Hero Background Form (AI Generator with Default Prompts) */}
+      {/* Sub-Tab 3: Hero Backgrounds Generator & Library */}
+      {subTab === 'backgrounds' && (
+        <>
+          {/* Add Hero Background Form (AI Generator with Default Prompts) */}
       <div className="rounded-2xl bg-white/95 p-5 border border-slate-200/80 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -710,6 +764,8 @@ export default function HeroPortraitsTab() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }
