@@ -15,6 +15,8 @@ import {
   MessageSquare,
   Newspaper,
   Crown,
+  Briefcase,
+  GraduationCap,
 } from 'lucide-react';
 import HomeNavbar from '../components/HomeNavbar';
 import BrandLogo from '../components/common/BrandLogo';
@@ -80,6 +82,7 @@ const Home = () => {
   const [soloHover, setSoloHover] = useState(false);
   const [groupHover, setGroupHover] = useState(false);
   const [arcadeHover, setArcadeHover] = useState(false);
+  const [activeNewsTab, setActiveNewsTab] = useState('jobs'); // 'jobs' | 'general' | 'scholarship'
   const [landingHeroCards, setLandingHeroCards] = useState({ general: [], scholarship: [] });
   const [fallbackNonJobNews, setFallbackNonJobNews] = useState([]);
   const activeHoverMode = soloHover ? 'solo' : groupHover ? 'group' : arcadeHover ? 'arcade' : 'idle';
@@ -678,20 +681,67 @@ const Home = () => {
         </div>
         </div>
 
-        {/* Section 1: Agency News Hero Carousel */}
-        <AgencyNewsHeroCarousel />
+        {/* Section 1: Unified News Hub Switcher (Default: ข่าวเปิดรับสมัครราชการ) */}
+        <div className="w-full">
+          <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 rounded-2xl border border-white/15 bg-white/10 p-1.5 backdrop-blur-md w-fit">
+              <button
+                type="button"
+                onClick={() => setActiveNewsTab('jobs')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                  activeNewsTab === 'jobs'
+                    ? 'bg-white text-[#1e0b4b] shadow-md'
+                    : 'text-white/85 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Briefcase size={16} />
+                <span>ข่าวรับสมัครราชการ</span>
+              </button>
 
-        {/* Section 1.5: General News & Scholarship Stacked Hero Cards */}
-        <LandingNewsHeroSection
-          section="general"
-          cards={landingHeroCards.general}
-          fallbackNews={generalFallbackNews}
-        />
-        <LandingNewsHeroSection
-          section="scholarship"
-          cards={landingHeroCards.scholarship}
-          fallbackNews={scholarshipFallbackNews}
-        />
+              <button
+                type="button"
+                onClick={() => setActiveNewsTab('general')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                  activeNewsTab === 'general'
+                    ? 'bg-amber-300 text-slate-900 shadow-md'
+                    : 'text-white/85 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Newspaper size={16} />
+                <span>ข่าวทั่วไป</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveNewsTab('scholarship')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                  activeNewsTab === 'scholarship'
+                    ? 'bg-sky-300 text-slate-900 shadow-md'
+                    : 'text-white/85 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <GraduationCap size={16} />
+                <span>ข่าวทุนการศึกษา</span>
+              </button>
+            </div>
+          </div>
+
+          {activeNewsTab === 'jobs' && <AgencyNewsHeroCarousel />}
+          {activeNewsTab === 'general' && (
+            <LandingNewsHeroSection
+              section="general"
+              cards={landingHeroCards.general}
+              fallbackNews={generalFallbackNews}
+            />
+          )}
+          {activeNewsTab === 'scholarship' && (
+            <LandingNewsHeroSection
+              section="scholarship"
+              cards={landingHeroCards.scholarship}
+              fallbackNews={scholarshipFallbackNews}
+            />
+          )}
+        </div>
 
         {/* Section 2: Official Shop Hero Showcase */}
         <ShopHeroSection />
