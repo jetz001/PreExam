@@ -12,7 +12,8 @@ import {
     X,
     Building2,
     Sparkles,
-    Briefcase
+    Briefcase,
+    GraduationCap
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
@@ -163,6 +164,8 @@ const NewsManager = () => {
         createSourceMutation.mutate({ name: newSource.name.trim(), url: newSource.url.trim() });
     };
 
+    const isScholarshipItem = (item) => item?.category === 'ทุนการศึกษา';
+
     const handleEdit = (item) => {
         setFormData({
             title: item.title || '',
@@ -178,7 +181,13 @@ const NewsManager = () => {
             scrape_url: ''
         });
         setEditingId(item.id);
-        setActiveTab(item.category === 'งานราชการ' ? 'gov' : 'general');
+        setActiveTab(
+            item.category === 'งานราชการ'
+                ? 'gov'
+                : isScholarshipItem(item)
+                    ? 'scholarship'
+                    : 'general'
+        );
         setIsFormOpen(true);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -187,7 +196,12 @@ const NewsManager = () => {
         e.preventDefault();
         const submissionData = {
             ...formData,
-            category: activeTab === 'gov' ? 'งานราชการ' : 'ข่าวทั่วไป'
+            category:
+                activeTab === 'gov'
+                    ? 'งานราชการ'
+                    : activeTab === 'scholarship'
+                        ? 'ทุนการศึกษา'
+                        : 'ข่าวทั่วไป'
         };
         mutation.mutate(submissionData);
     };
@@ -198,9 +212,11 @@ const NewsManager = () => {
         }
     };
 
-    const filteredNews = (news || []).filter((item) =>
-        activeTab === 'gov' ? item.category === 'งานราชการ' : item.category !== 'งานราชการ'
-    );
+    const filteredNews = (news || []).filter((item) => {
+        if (activeTab === 'gov') return item.category === 'งานราชการ';
+        if (activeTab === 'scholarship') return isScholarshipItem(item);
+        return item.category !== 'งานราชการ' && !isScholarshipItem(item);
+    });
 
     return (
         <div className="space-y-6 pb-8">
@@ -236,6 +252,20 @@ const NewsManager = () => {
                         >
                             <Newspaper size={15} />
                             <span>General News</span>
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'scholarship'}
+                            onClick={() => setActiveTab('scholarship')}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                                activeTab === 'scholarship'
+                                    ? 'bg-white text-amber-700 shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <GraduationCap size={15} />
+                            <span>ข่าวทุน</span>
                         </button>
                         <button
                             type="button"
@@ -423,7 +453,7 @@ const NewsManager = () => {
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-6">
-                        {activeTab === 'general' ? (
+                        {activeTab === 'general' || activeTab === 'scholarship' ? (
                             <div className="space-y-4">
                                 <div>
                                     <label className="block text-sm font-semibold text-slate-700 mb-1.5">
