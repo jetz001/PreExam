@@ -6282,7 +6282,7 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
         }
     }
 
-    const isOpenAllMajors = /ทุกสาขา|ไม่จำกัดสาขา|ทุกทาง|สาขาวิชาใดสาขาวิชาหนึ่ง/i.test(String(row.education_requirement || ""));
+    const isOpenAllMajors = /ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
     if (keywordHits > 0 || (level && rowLevels.includes(level) && isOpenAllMajors)) {
         return {
             id: row.id,
