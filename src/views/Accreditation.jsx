@@ -68,10 +68,6 @@ export default function Accreditation() {
     if (!source) return;
     setSavingQual(true);
     try {
-      let savedLic = null;
-      try {
-        savedLic = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
-      } catch {}
       const res = await userService.saveQualification({
         id: source.id || selectedItem?.id,
         level: source.level || selectedItem?.level || '',
@@ -84,7 +80,6 @@ export default function Accreditation() {
         letterNo: source.letterNo || '',
         letterDate: source.letterDate || '',
         cert: Boolean(source.cert),
-        ...(savedLic ? { has_license: Boolean(savedLic.has_license), license_type: savedLic.license_type || '' } : {}),
       });
       if (res?.success) {
         setSavedQualId(source.id || selectedItem?.id);

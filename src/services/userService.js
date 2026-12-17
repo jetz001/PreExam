@@ -41,6 +41,11 @@ const userService = {
         return response.data;
     },
 
+    saveLicense: async (data) => {
+        const response = await api.put('/users/license', data);
+        return response.data;
+    },
+
     clearQualification: async () => {
         const response = await api.delete('/users/qualification');
         return response.data;

@@ -4380,14 +4380,49 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
         if (url.pathname === "/api/users/qualification" && request.method === "GET") {
             const auth = await requireAuthUserId(request, env);
             if ("error" in auth) return auth.error;
-            const row = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+            const row = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
-                .first<{ qualification_json?: string | null }>();
-            let qual = null;
+                .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
+            let qual: any = null;
             if (row?.qualification_json) {
                 try { qual = JSON.parse(row.qualification_json); } catch {}
             }
-            return json({ success: true, data: qual });
+            const has_license = Boolean(Number(row?.has_license ?? qual?.has_license ?? 0));
+            const license_type = String(row?.license_type ?? qual?.license_type ?? "");
+            if (qual) {
+                qual.has_license = has_license;
+                qual.license_type = license_type;
+            }
+            return json({ success: true, data: qual, has_license, license_type });
+        }
+
+        if (url.pathname === "/api/users/license" && request.method === "PUT") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            const body = (await readJson(request)) as any;
+            const has_license = Boolean(body?.has_license);
+            const license_type = has_license ? String(body?.license_type || "").trim() : "";
+
+            const row = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+                .bind(String(auth.userId))
+                .first<{ qualification_json?: string | null }>();
+            let nextQualJson = row?.qualification_json || null;
+            if (nextQualJson) {
+                try {
+                    const parsed = JSON.parse(nextQualJson);
+                    parsed.has_license = has_license;
+                    parsed.license_type = license_type;
+                    nextQualJson = JSON.stringify(parsed);
+                } catch {}
+            }
+
+            await env.DB.prepare(
+                "UPDATE users SET has_license = ?, license_type = ?, qualification_json = ?, updated_at = ? WHERE id = ?"
+            )
+                .bind(has_license ? 1 : 0, license_type, nextQualJson, new Date().toISOString(), String(auth.userId))
+                .run();
+
+            return json({ success: true, data: { has_license, license_type } });
         }
 
         if (url.pathname === "/api/users/qualification" && request.method === "PUT") {
@@ -4397,13 +4432,21 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (!body || (!body.branch && !body.majorField && !body.degree)) {
                 return json({ success: false, message: "Qualification data is required" }, { status: 400 });
             }
-            const existingRow = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+            const existingRow = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
-                .first<{ qualification_json?: string | null }>();
+                .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
             let existingQual: any = null;
             if (existingRow?.qualification_json) {
                 try { existingQual = JSON.parse(existingRow.qualification_json); } catch {}
             }
+            const has_license =
+                body.has_license !== undefined
+                    ? Boolean(body.has_license)
+                    : Boolean(Number(existingRow?.has_license ?? existingQual?.has_license ?? 0));
+            const license_type =
+                body.license_type !== undefined
+                    ? String(body.license_type || "").trim()
+                    : String(existingRow?.license_type ?? existingQual?.license_type ?? "");
             const qual = {
                 id: body.id || null,
                 level: String(body.level || "").trim(),
@@ -4416,14 +4459,14 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 letterNo: String(body.letterNo || "").trim(),
                 letterDate: String(body.letterDate || "").trim(),
                 cert: Boolean(body.cert),
-                has_license: body.has_license !== undefined ? Boolean(body.has_license) : Boolean(existingQual?.has_license),
-                license_type: body.license_type !== undefined ? String(body.license_type || "").trim() : String(existingQual?.license_type || ""),
+                has_license,
+                license_type,
                 saved_at: new Date().toISOString(),
             };
             await env.DB.prepare(
-                "UPDATE users SET qualification_json = ?, notify_news_update = COALESCE(notify_news_update, 1), updated_at = ? WHERE id = ?"
+                "UPDATE users SET qualification_json = ?, has_license = ?, license_type = ?, notify_news_update = COALESCE(notify_news_update, 1), updated_at = ? WHERE id = ?"
             )
-                .bind(JSON.stringify(qual), new Date().toISOString(), String(auth.userId))
+                .bind(JSON.stringify(qual), has_license ? 1 : 0, license_type, new Date().toISOString(), String(auth.userId))
                 .run();
             return json({ success: true, data: qual });
         }
@@ -4440,18 +4483,22 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
         if (url.pathname === "/api/users/eligible-jobs" && request.method === "GET") {
             const auth = await requireAuthUserId(request, env);
             if ("error" in auth) return auth.error;
-            const row = await env.DB.prepare("SELECT qualification_json FROM users WHERE id = ?")
+            const row = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
-                .first<{ qualification_json?: string | null }>();
+                .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
             let qual: any = null;
             if (row?.qualification_json) {
                 try { qual = JSON.parse(row.qualification_json); } catch {}
             }
+            const has_license = Boolean(Number(row?.has_license ?? qual?.has_license ?? 0));
+            const license_type = String(row?.license_type ?? qual?.license_type ?? "");
             if (!qual) {
-                return json({ success: true, qualification: null, data: [] });
+                return json({ success: true, qualification: null, has_license, license_type, data: [] });
             }
+            qual.has_license = has_license;
+            qual.license_type = license_type;
             const matched = await findMatchingJobsForQualification(env.DB, qual, true);
-            return json({ success: true, qualification: qual, data: matched.slice(0, 50) });
+            return json({ success: true, qualification: qual, has_license, license_type, data: matched.slice(0, 50) });
         }
 
         if (url.pathname === "/api/users/settings" && request.method === "PUT") {
@@ -6430,7 +6477,7 @@ async function findMatchingJobsForQualification(db: D1Database, qual: any, respe
 async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], addLog?: (msg: string) => void) {
     try {
         const { results: userRows } = await db.prepare(
-            `SELECT id, qualification_json FROM users
+            `SELECT id, qualification_json, has_license, license_type FROM users
              WHERE qualification_json IS NOT NULL AND qualification_json != ''
                AND (notify_news_update IS NULL OR notify_news_update = 1)`
         ).all();
@@ -6448,6 +6495,8 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
             let qual: any = null;
             try { qual = JSON.parse(u.qualification_json); } catch {}
             if (!qual) continue;
+            qual.has_license = Boolean(Number(u.has_license ?? qual.has_license ?? 0));
+            qual.license_type = String(u.license_type ?? qual.license_type ?? "");
             const keywords = buildQualificationKeywords(qual);
 
             const matchedForUser: any[] = [];

@@ -22,22 +22,8 @@ export default function ProfileEligibleJobs() {
   const [loading, setLoading] = useState(true);
   const [qualification, setQualification] = useState(null);
   const [jobs, setJobs] = useState([]);
-  const [hasLicense, setHasLicense] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
-      return Boolean(saved?.has_license);
-    } catch {
-      return false;
-    }
-  });
-  const [licenseType, setLicenseType] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('preexam_user_license') || 'null');
-      return String(saved?.license_type || '');
-    } catch {
-      return '';
-    }
-  });
+  const [hasLicense, setHasLicense] = useState(false);
+  const [licenseType, setLicenseType] = useState('');
 
   const loadEligibleJobs = async () => {
     setLoading(true);
@@ -46,14 +32,8 @@ export default function ProfileEligibleJobs() {
       if (res?.success) {
         const qual = res.qualification || null;
         setQualification(qual);
-        if (qual) {
-          setHasLicense(Boolean(qual.has_license));
-          setLicenseType(String(qual.license_type || ''));
-          localStorage.setItem(
-            'preexam_user_license',
-            JSON.stringify({ has_license: Boolean(qual.has_license), license_type: qual.license_type || '' })
-          );
-        }
+        setHasLicense(Boolean(res.has_license ?? qual?.has_license));
+        setLicenseType(String(res.license_type ?? qual?.license_type ?? ''));
         setJobs(Array.isArray(res.data) ? res.data : []);
       }
     } catch (err) {
@@ -72,32 +52,22 @@ export default function ProfileEligibleJobs() {
     setHasLicense(nextHasLicense);
     if (!nextHasLicense) setLicenseType('');
     const finalType = nextHasLicense ? String(nextType || '').trim() : '';
-    localStorage.setItem(
-      'preexam_user_license',
-      JSON.stringify({ has_license: nextHasLicense, license_type: finalType })
-    );
-
-    if (!qualification) {
-      toast.success(
-        nextHasLicense
-          ? 'บันทึกสถานะมีใบประกอบวิชาชีพไว้แล้ว — ไปเช็กและบันทึกวุฒิ ก.พ. ได้เลย'
-          : 'บันทึกสถานะไม่มีใบประกอบวิชาชีพไว้แล้ว'
-      );
-      return;
-    }
 
     try {
-      const res = await userService.saveQualification({
-        ...qualification,
+      const res = await userService.saveLicense({
         has_license: nextHasLicense,
         license_type: finalType,
       });
       if (res?.success) {
-        toast.success(nextHasLicense ? 'บันทึกสถานะ: มีใบประกอบวิชาชีพแล้ว' : 'บันทึกสถานะ: ไม่มีใบประกอบวิชาชีพ');
+        toast.success(
+          nextHasLicense
+            ? 'บันทึกสถานะ: มีใบประกอบวิชาชีพลงโปรไฟล์แล้ว'
+            : 'บันทึกสถานะ: ไม่มีใบประกอบวิชาชีพลงโปรไฟล์แล้ว'
+        );
         await loadEligibleJobs();
       }
     } catch {
-      toast.error('อัปเดตสถานะใบประกอบวิชาชีพไม่สำเร็จ');
+      toast.error('บันทึกสถานะใบประกอบวิชาชีพไม่สำเร็จ');
     }
   };
 
@@ -162,7 +132,7 @@ export default function ProfileEligibleJobs() {
               onChange={(e) => handleToggleLicense(e.target.checked)}
               className="h-4 w-4 rounded accent-[#ffcc00]"
             />
-            <span>ฉันมีใบอนุญาตประกอบวิชาชีพ (ใช้กรองงานและแจ้งเตือนที่ตรงจริง)</span>
+            <span>ฉันมีใบอนุญาตประกอบวิชาชีพ</span>
           </label>
           <span className="text-xs text-white/75">
             {hasLicense
