@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   Award,
   Bell,
   BookOpen,
@@ -184,6 +185,13 @@ export default function ProfileEligibleJobs() {
                 <Briefcase size={18} className="text-amber-300" />
                 <span>ตำแหน่งงานราชการที่เปิดรับ ({jobs.length} ตำแหน่ง)</span>
               </h3>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/35 bg-amber-400/15 px-4 py-3 text-xs sm:text-sm text-amber-100 leading-relaxed">
+              <AlertTriangle size={16} className="text-amber-300 shrink-0 mt-0.5" />
+              <span>
+                <strong>หมายเหตุ:</strong> การจับคู่ตำแหน่งงานนี้ประมวลผลผ่านระบบอัตโนมัติ อาจไม่ถูกต้องครบถ้วน 100% โปรดทบทวนและตรวจสอบคุณสมบัติตามประกาศรับสมัครฉบับจริงของหน่วยงานด้วยตนเองอีกครั้ง
+              </span>
             </div>
 
             {jobs.length === 0 ? (

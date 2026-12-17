@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -539,6 +540,13 @@ export default function Accreditation() {
                         <Briefcase size={18} className="text-amber-300" />
                         <span>งานราชการที่เปิดรับตรงวุฒินี้ ({matchedJobs.length})</span>
                       </h3>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed">
+                      <AlertTriangle size={15} className="text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>หมายเหตุ:</strong> รายการนี้จับคู่ผ่านระบบอัตโนมัติ อาจไม่ถูกต้องครบถ้วน 100% โปรดตรวจสอบรายละเอียดและเงื่อนไขจากประกาศรับสมัครฉบับจริงของหน่วยงานด้วยตนเองอีกครั้งก่อนสมัคร
+                      </span>
                     </div>
 
                     {loadingJobs ? (
