@@ -4107,7 +4107,13 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 has_license: !respectLicense,
             };
             const matched = await findMatchingJobsForQualification(env.DB, qual, respectLicense);
-            return json({ success: true, data: matched.slice(0, 50) });
+            return new Response(JSON.stringify({ success: true, data: matched.slice(0, 50) }), {
+                headers: {
+                    "Content-Type": "application/json; charset=utf-8",
+                    "Cache-Control": "no-store",
+                    "Access-Control-Allow-Origin": "*",
+                },
+            });
         }
 
         // /api/admin/landing-hero-cards
@@ -6491,6 +6497,7 @@ const SPECIALIZED_TITLE_PATTERNS: Array<{ re: RegExp; allowedKw: RegExp }> = [
     { re: /นายช่างเครื่องกล/i, allowedKw: /เครื่องกล|ช่างยนต์|ช่างกล/i },
     { re: /เจ้าพนักงานสื่อสาร/i, allowedKw: /สื่อสาร|โทรคมนาคม|อิเล็กทรอนิกส์|ไฟฟ้า|คอมพิวเตอร์/i },
     { re: /นักวิชาการคอมพิวเตอร์|นักเทคโนโลยีสารสนเทศ|พนักงานเครื่องคอมพิวเตอร์|เจ้าพนักงานเครื่องคอมพิวเตอร์/i, allowedKw: /คอมพิวเตอร์|สารสนเทศ|ซอฟต์แวร์|ไอที|ดิจิทัล|ข้อมูล/i },
+    { re: /ด้านการคุ้มครองข้อมูลส่วนบุคคล/i, allowedKw: /นิติ|กฎหมาย|คอมพิวเตอร์|สารสนเทศ|ดิจิทัล|ความมั่นคงปลอดภัย/i },
     { re: /นักวิชาการสถิติ/i, allowedKw: /สถิติ|คณิตศาสตร์|ข้อมูล/i },
     { re: /กะลาสี|ช่างเครื่องเรือ|นายท้ายเรือ|สรั่งช่างกล/i, allowedKw: /เดินเรือ|พาณิชยนาวี|ช่างกลเรือ/i },
 ];
