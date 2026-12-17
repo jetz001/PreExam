@@ -5812,6 +5812,60 @@ function normalizeOcscImageUrl(imageUrl: string): string {
         : `https://job.ocsc.go.th${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
 }
 
+const OCSC_EDU_LEVEL_MAP: Record<number, string> = {
+    1: "ปวช.",
+    2: "ปวท.",
+    3: "ปวส.",
+    4: "ประกาศนียบัตร",
+    5: "ประกาศนียบัตรบัณฑิต",
+    6: "ประกาศนียบัตรบัณฑิตชั้นสูง",
+    7: "อนุปริญญา",
+    8: "ป.ตรี",
+    9: "ป.โท",
+    10: "ป.เอก",
+    11: "วุฒิบัตร/หนังสือ",
+    99: "วุฒิอื่น ๆ",
+};
+
+function extractJobEducation(item: any) {
+    const levelIds = Array.isArray(item?.educationLevelIds)
+        ? item.educationLevelIds.map((id: any) => Number(id)).filter((id: number) => !Number.isNaN(id))
+        : [];
+    const levelNames = levelIds
+        .map((id: number) => OCSC_EDU_LEVEL_MAP[id])
+        .filter(Boolean);
+    const education_levels = levelNames.join(", ");
+
+    const rawTexts = [
+        item?.civilJobEducation,
+        item?.employeeJobSpecification,
+        item?.educationLevelOther,
+    ]
+        .map((t) => cleanOcscHtml(String(t || "")).trim())
+        .filter((t) => t && t !== "-");
+    const education_requirement = rawTexts.join(" | ");
+
+    // Extract "สาขาวิชา..." and "ทาง..." tags
+    const majorMatches = new Set<string>();
+    const combinedText = `${education_requirement}`;
+    const regex = /(สาขาวิชา[^\s,.;()]+(?:\s+(?!หรือ|และ|ตาม|ใน|ที่|ของ|ระดับ|ไม่|ต้อง|ซึ่ง)[^\s,.;()]+){0,2}|ทาง[^\s,.;()]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(combinedText)) !== null) {
+        const cleaned = m[1].replace(/(หรือ|และ|ฯลฯ)$/g, "").trim();
+        if (cleaned.length >= 4 && cleaned !== "สาขาวิชา" && cleaned !== "ทาง") {
+            majorMatches.add(cleaned);
+        }
+    }
+    const accepted_majors = Array.from(majorMatches).join(", ");
+
+    return {
+        levelIds,
+        education_levels,
+        education_requirement,
+        accepted_majors,
+    };
+}
+
 async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     const addLog = logFn || ((msg: string) => console.log(msg));
     const uaHeaders = {
@@ -5819,9 +5873,17 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     };
 
     try {
-        const { results } = await env.DB.prepare("SELECT external_link FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'").all();
+        const { results } = await env.DB.prepare(
+            "SELECT external_link, education_levels FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
+        ).all();
         const existingLinks = new Set((results || []).map((j: any) => j.external_link).filter(Boolean));
+        const missingEduLinks = new Set(
+            (results || [])
+                .filter((j: any) => j.external_link && !j.education_levels)
+                .map((j: any) => j.external_link)
+        );
         const newDocs: any[] = [];
+        const updateEduOps: any[] = [];
 
         // 1) Scrape Government Jobs
         addLog('[Network] Fetching latest job announcements from OCSC...');
@@ -5832,7 +5894,19 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                 let jobAdded = 0;
                 for (const item of jsonResponse) {
                     const externalLink = "https://job.ocsc.go.th/portal/jobs/" + item.id;
-                    if (existingLinks.has(externalLink)) continue;
+                    const edu = extractJobEducation(item);
+
+                    if (existingLinks.has(externalLink)) {
+                        if (missingEduLinks.has(externalLink)) {
+                            updateEduOps.push({
+                                external_link: externalLink,
+                                education_levels: edu.education_levels,
+                                education_requirement: edu.education_requirement,
+                                accepted_majors: edu.accepted_majors,
+                            });
+                        }
+                        continue;
+                    }
                     existingLinks.add(externalLink);
                     jobAdded++;
                     newDocs.push({
@@ -5846,6 +5920,9 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                         status: "published",
                         application_start: item.applicationStartPrint || "",
                         application_end: item.applicationEndPrint || "",
+                        education_levels: edu.education_levels,
+                        education_requirement: edu.education_requirement,
+                        accepted_majors: edu.accepted_majors,
                         metadata: {
                             ministry: item.ministry,
                             department: item.department,
@@ -5854,12 +5931,17 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                             agency_logo: item.seal,
                             location: item.address,
                             vacancy_count: item.positionAmount,
+                            education_level_ids: edu.levelIds,
+                            education_levels: edu.education_levels,
+                            education_requirement: edu.education_requirement,
+                            accepted_majors: edu.accepted_majors,
+                            announcement_pdf: item.fileName || "",
                         },
                         created_at: new Date().toISOString(),
                         updated_at: new Date().toISOString(),
                     });
                 }
-                addLog(`[Jobs] Found ${jsonResponse.length} jobs -> ${jobAdded} new.`);
+                addLog(`[Jobs] Found ${jsonResponse.length} jobs -> ${jobAdded} new, ${updateEduOps.length} backfilled.`);
             }
         } else {
             addLog(`[Warning] OCSC Jobs API returned ${jobsRes.status}.`);
@@ -5923,11 +6005,31 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
             addLog(`[Warning] OCSC Press Releases API returned ${prRes.status}.`);
         }
 
+        if (updateEduOps.length > 0) {
+            addLog(`[System] Backfilling education columns for ${updateEduOps.length} existing jobs...`);
+            const updateStmt = env.DB.prepare(`
+                UPDATE news
+                SET education_levels = ?, education_requirement = ?, accepted_majors = ?, updated_at = ?
+                WHERE external_link = ?
+            `);
+            const nowStr = new Date().toISOString();
+            const updateBatch = updateEduOps.map((op: any) =>
+                updateStmt.bind(
+                    op.education_levels,
+                    op.education_requirement,
+                    op.accepted_majors,
+                    nowStr,
+                    op.external_link
+                )
+            );
+            await env.DB.batch(updateBatch);
+        }
+
         if (newDocs.length > 0) {
             addLog(`[System] Batch inserting ${newDocs.length} new records into D1...`);
             const stmt = env.DB.prepare(`
-                INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, metadata, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO news (id, title, content, category, agency, author, external_link, status, application_start, application_end, education_levels, education_requirement, accepted_majors, metadata, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `);
             const batch = newDocs.map((doc: any) =>
                 stmt.bind(
@@ -5941,6 +6043,9 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                     doc.status,
                     doc.application_start,
                     doc.application_end,
+                    doc.education_levels || "",
+                    doc.education_requirement || "",
+                    doc.accepted_majors || "",
                     JSON.stringify(doc.metadata),
                     doc.created_at,
                     doc.updated_at
