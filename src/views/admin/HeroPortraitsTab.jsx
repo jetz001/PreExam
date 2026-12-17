@@ -24,6 +24,13 @@ const inputClass =
 const DEFAULT_HERO_PROMPT =
   'Studio portrait of a pretty young Thai female government officer with a graceful hourglass figure wearing a smart tailored official Thai civil servant uniform, relaxed confident pose with subtle studio props, no background, isolated on a seamless pure clean white studio background, soft studio lighting, crisp photorealistic commercial photography, no text, no watermark';
 
+const DEFAULT_BG_PROMPTS = {
+  general:
+    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+  scholarship:
+    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+};
+
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
   const [editingItem, setEditingItem] = useState(null);
@@ -33,6 +40,9 @@ export default function HeroPortraitsTab() {
   const [sortOrder, setSortOrder] = useState(0);
   const [selectedFile, setSelectedFile] = useState(null);
   const [aiPrompt, setAiPrompt] = useState(DEFAULT_HERO_PROMPT);
+  const [bgSection, setBgSection] = useState('general');
+  const [bgLabel, setBgLabel] = useState('');
+  const [bgPrompt, setBgPrompt] = useState(DEFAULT_BG_PROMPTS.general);
 
   const { data: allHeroAssets = [], isLoading: loadingPortraits } = useQuery({
     queryKey: ['hero_portraits'],
@@ -157,6 +167,28 @@ export default function HeroPortraitsTab() {
     },
     onError: (err) => {
       toast.error(err?.response?.data?.message || 'เจนรูป AI ไม่สำเร็จ');
+    },
+  });
+
+  const generateBgMutation = useMutation({
+    mutationFn: () =>
+      adminApi.generateHeroPortrait({
+        label:
+          bgLabel.trim() ||
+          (bgSection === 'scholarship' ? 'พื้นหลังข่าวทุน AI' : 'พื้นหลังข่าวทั่วไป AI'),
+        ministry_tag: bgSection,
+        prompt: bgPrompt,
+        asset_type: 'background',
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries(['hero_portraits']);
+      setBgLabel('');
+      toast.success(
+        `เจนภาพพื้นหลัง AI & อัปเข้าคลังสำเร็จ! (${res?.provider || 'AI'})`
+      );
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'เจนภาพพื้นหลังไม่สำเร็จ');
     },
   });
 
@@ -498,6 +530,180 @@ export default function HeroPortraitsTab() {
                       <Trash2 size={14} />
                     </button>
                   </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Add Hero Background Form (AI Generator with Default Prompts) */}
+      <div className="rounded-2xl bg-white/95 p-5 border border-slate-200/80 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <ImageIcon size={18} className="text-fuchsia-600" />
+            <span>เพิ่มภาพพื้นหลังฮีโร่ใหม่ (Hero Background)</span>
+          </h3>
+          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setBgSection('general');
+                setBgPrompt(DEFAULT_BG_PROMPTS.general);
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                bgSection === 'general'
+                  ? 'bg-amber-400 text-amber-950 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              โทนเหลืองสนุก (ข่าวทั่วไป)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBgSection('scholarship');
+                setBgPrompt(DEFAULT_BG_PROMPTS.scholarship);
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                bgSection === 'scholarship'
+                  ? 'bg-sky-500 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              โทนน้ำเงินความหวัง (ข่าวทุน)
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            ชื่อภาพพื้นหลัง (ไม่บังคับ)
+          </label>
+          <input
+            type="text"
+            className={inputClass}
+            placeholder={
+              bgSection === 'scholarship'
+                ? 'เช่น พื้นหลังข่าวทุน น้ำเงินความหวัง'
+                : 'เช่น พื้นหลังข่าวทั่วไป เหลืองสนุก'
+            }
+            value={bgLabel}
+            onChange={(e) => setBgLabel(e.target.value)}
+          />
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-700">
+              AI Prompt พื้นหลังเริ่มต้น (แก้ไขเพิ่มเติมได้ก่อนกดเจนรูป)
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setBgPrompt(DEFAULT_BG_PROMPTS[bgSection] || DEFAULT_BG_PROMPTS.general)
+              }
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              รีเซ็ตเป็นค่าเริ่มต้น
+            </button>
+          </div>
+          <textarea
+            rows={2}
+            className={inputClass}
+            value={bgPrompt}
+            onChange={(e) => setBgPrompt(e.target.value)}
+          />
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={generateBgMutation.isPending || !bgPrompt.trim()}
+            onClick={() => generateBgMutation.mutate()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-fuchsia-500/20 hover:brightness-105 disabled:opacity-60 cursor-pointer"
+          >
+            <Sparkles size={16} />
+            <span>
+              {generateBgMutation.isPending
+                ? 'กำลังเจนพื้นหลัง...'
+                : 'เจนพื้นหลัง AI & อัปเข้าคลังอัตโนมัติ'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Hero Backgrounds Gallery */}
+      <div className="rounded-2xl bg-white/95 p-5 border border-slate-200/80 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-bold text-slate-900">
+            คลังภาพพื้นหลังฮีโร่ทั้งหมด ({backgrounds.length} รูป)
+          </h3>
+        </div>
+
+        {loadingPortraits ? (
+          <div className="text-xs text-slate-500 py-6 text-center">กำลังโหลดคลังภาพ...</div>
+        ) : backgrounds.length === 0 ? (
+          <div className="text-xs text-slate-500 py-6 text-center">
+            ยังไม่มีภาพพื้นหลังในคลัง กดปุ่ม &quot;เจนพื้นหลัง AI &amp; อัปเข้าคลังอัตโนมัติ&quot; ด้านบนได้เลย
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {backgrounds.map((bg) => (
+              <div
+                key={bg.id}
+                className={`flex flex-col justify-between rounded-2xl border p-3 transition-all ${
+                  bg.is_active
+                    ? 'border-slate-200 bg-white'
+                    : 'border-slate-200/60 bg-slate-100/70 opacity-60'
+                }`}
+              >
+                <div className="relative flex h-36 items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3">
+                  <img
+                    src={bg.image_url}
+                    alt={bg.label || 'Hero background'}
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    #{bg.sort_order ?? 0}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    {bg.label || 'ภาพพื้นหลัง AI'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {bg.ministry_tag === 'scholarship' ? 'ข่าวทุน (น้ำเงิน)' : 'ข่าวทั่วไป (เหลือง)'}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleActiveMutation.mutate(bg)}
+                    title={bg.is_active ? 'ปิดการใช้งาน' : 'เปิดการใช้งาน'}
+                    className={`p-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      bg.is_active
+                        ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                        : 'text-slate-600 bg-slate-200 hover:bg-slate-300'
+                    }`}
+                  >
+                    {bg.is_active ? <Eye size={14} /> : <EyeOff size={14} />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('ต้องการลบภาพพื้นหลังนี้ใช่ไหม?')) {
+                        deleteMutation.mutate(bg.id);
+                      }
+                    }}
+                    title="ลบ"
+                    className="p-1.5 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </div>
             ))}

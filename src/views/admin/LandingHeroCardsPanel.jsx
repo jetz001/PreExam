@@ -7,21 +7,12 @@ import {
   Pin,
   PinOff,
   Plus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
-
-const DEFAULT_BG_PROMPTS = {
-  general:
-    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
-  scholarship:
-    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
-};
 
 const isScholarshipNews = (item) => {
   if (!item) return false;
@@ -38,7 +29,6 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
   const [selectedNewsId, setSelectedNewsId] = useState('');
   const [selectedPortraitUrl, setSelectedPortraitUrl] = useState('');
   const [bgImageUrl, setBgImageUrl] = useState('');
-  const [bgPrompt, setBgPrompt] = useState(DEFAULT_BG_PROMPTS.general);
   const [pinOnCreate, setPinOnCreate] = useState(true);
   const [listFilter, setListFilter] = useState('all');
 
@@ -88,48 +78,17 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
     [portraits]
   );
 
+  const activeBackgrounds = useMemo(
+    () => (backgrounds || []).filter((b) => b.is_active !== 0),
+    [backgrounds]
+  );
+
   const previewPortrait =
     selectedPortraitUrl ||
     activePortraits[0]?.image_url ||
     (section === 'scholarship'
       ? '/images/hero/officer-specialist.png'
       : '/images/hero/officer-female-3.png');
-
-  const generateBgMutation = useMutation({
-    mutationFn: () =>
-      adminApi.generateHeroPortrait({
-        prompt: bgPrompt,
-        label: section === 'scholarship' ? 'พื้นหลังข่าวทุน AI' : 'พื้นหลังข่าวทั่วไป AI',
-        ministry_tag: section,
-        asset_type: 'background',
-      }),
-    onSuccess: (res) => {
-      const url = res?.data?.image_url;
-      queryClient.invalidateQueries(['hero_portraits']);
-      if (url) {
-        setBgImageUrl(url);
-        toast.success('เจนพื้นหลัง AI & บันทึกเข้าคลังพื้นหลังแล้ว');
-      } else {
-        toast.error('ไม่ได้รับ URL ภาพพื้นหลัง');
-      }
-    },
-    onError: (err) => {
-      toast.error(err?.response?.data?.message || 'เจนภาพพื้นหลังไม่สำเร็จ');
-    },
-  });
-
-  const deleteBgMutation = useMutation({
-    mutationFn: (id) => adminApi.deleteHeroPortrait(id),
-    onSuccess: (_, deletedId) => {
-      queryClient.invalidateQueries(['hero_portraits']);
-      const deleted = backgrounds.find((b) => b.id === deletedId);
-      if (deleted && bgImageUrl === deleted.image_url) {
-        setBgImageUrl('');
-      }
-      toast.success('ลบภาพพื้นหลังเรียบร้อย');
-    },
-    onError: () => toast.error('ลบภาพพื้นหลังไม่สำเร็จ'),
-  });
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -205,7 +164,6 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 onClick={() => {
                   setSection('general');
                   setSelectedNewsId('');
-                  setBgPrompt(DEFAULT_BG_PROMPTS.general);
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'general'
@@ -222,7 +180,6 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 onClick={() => {
                   setSection('scholarship');
                   setSelectedNewsId('');
-                  setBgPrompt(DEFAULT_BG_PROMPTS.scholarship);
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'scholarship'
@@ -316,121 +273,50 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
             </div>
           </div>
 
-          {/* 3.5 AI Background Layer Generator */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Sparkles size={13} className="text-fuchsia-600" />
-                <span>4. เจนภาพพื้นหลัง AI (เลเยอร์หลัง) — มี Prompt ดีฟอลต์ให้พร้อม</span>
-              </label>
+          {/* 4. Hero Background Layer Picker (Strip like #3) */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              4. เลือกภาพพื้นหลัง (เลเยอร์หลัง)
+            </label>
+            <div className="flex items-center gap-2 overflow-x-auto pb-2">
               <button
                 type="button"
-                onClick={() => setBgPrompt(DEFAULT_BG_PROMPTS[section] || DEFAULT_BG_PROMPTS.general)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                onClick={() => setBgImageUrl('')}
+                title="ใช้สี Gradient เดิม"
+                className={`relative h-16 px-3 shrink-0 rounded-xl border text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center ${
+                  !bgImageUrl
+                    ? 'border-indigo-600 ring-2 ring-indigo-500/30 bg-indigo-50/40 text-indigo-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                }`}
               >
-                <RotateCcw size={11} />
-                <span>รีเซ็ตค่าเริ่มต้น</span>
+                สี Gradient เดิม
               </button>
-            </div>
-
-            <textarea
-              rows={2}
-              value={bgPrompt}
-              onChange={(e) => setBgPrompt(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
-              placeholder="Prompt สำหรับเจนภาพพื้นหลัง..."
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={generateBgMutation.isPending || !bgPrompt.trim()}
-                onClick={() => generateBgMutation.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
-              >
-                <Sparkles size={14} />
-                <span>{generateBgMutation.isPending ? 'กำลังเจนพื้นหลัง...' : 'เจนพื้นหลัง AI & อัปเข้าคลังอัตโนมัติ'}</span>
-              </button>
-
-              {bgImageUrl && (
-                <button
-                  type="button"
-                  onClick={() => setBgImageUrl('')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  <X size={12} />
-                  <span>ล้างรูปพื้นหลัง (ใช้สี Gradient เดิม)</span>
-                </button>
-              )}
-            </div>
-
-            {/* Hero Background Library */}
-            <div className="pt-2 border-t border-slate-200/70">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold text-slate-700">
-                  คลังภาพพื้นหลังฮีโร่ (Hero Backgrounds: {backgrounds.length} รูป) — คลิกเพื่อเลือกใช้
-                </span>
-              </div>
-              {backgrounds.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 py-3 text-center text-[11px] text-slate-500">
-                  ยังไม่มีภาพพื้นหลังในคลัง กดปุ่ม &quot;เจนพื้นหลัง AI &amp; อัปเข้าคลังอัตโนมัติ&quot; เพื่อสร้างรูปแรกได้เลย
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
-                  {backgrounds.map((bg) => {
-                    const isSelected = bgImageUrl === bg.image_url;
-                    const isSchBg = bg.ministry_tag === 'scholarship';
-                    return (
-                      <div
-                        key={bg.id}
-                        className={`group relative rounded-xl border bg-white p-1 transition-all ${
-                          isSelected
-                            ? 'border-indigo-600 ring-2 ring-indigo-500/30'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setBgImageUrl(bg.image_url)}
-                          className="block w-full text-left cursor-pointer"
-                          title={bg.label || 'คลิกเพื่อเลือกใช้พื้นหลังนี้'}
-                        >
-                          <img
-                            src={bg.image_url}
-                            alt={bg.label || 'Hero background'}
-                            className="h-16 w-full rounded-lg object-cover"
-                          />
-                          <div className="mt-1 flex items-center justify-between gap-1 px-0.5">
-                            <span
-                              className={`truncate text-[10px] font-bold ${
-                                isSchBg ? 'text-sky-700' : 'text-amber-700'
-                              }`}
-                            >
-                              {isSchBg ? 'ข่าวทุน' : 'ข่าวทั่วไป'}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm('ต้องการลบภาพพื้นหลังนี้ใช่ไหม?')) {
-                              deleteBgMutation.mutate(bg.id);
-                            }
-                          }}
-                          title="ลบภาพพื้นหลัง"
-                          className="absolute top-1.5 right-1.5 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 hover:bg-rose-600 transition-opacity cursor-pointer"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              {activeBackgrounds.map((bg) => {
+                const isSelected = bgImageUrl === bg.image_url;
+                return (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => setBgImageUrl(bg.image_url)}
+                    title={bg.label || 'Hero background'}
+                    className={`relative h-16 w-24 shrink-0 rounded-xl border bg-slate-50 p-1 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-indigo-600 ring-2 ring-indigo-500/30 bg-indigo-50/40'
+                        : 'border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <img
+                      src={bg.image_url}
+                      alt={bg.label || 'Hero background'}
+                      className="h-full w-full rounded-lg object-cover"
+                    />
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* 4. Pin & Create */}
+          {/* 5. Pin & Create */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer">
               <input
