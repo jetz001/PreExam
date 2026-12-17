@@ -4103,7 +4103,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     .filter(Boolean),
                 branch: String(url.searchParams.get("branch") || "").trim(),
             };
-            const matched = await findMatchingJobsForQualification(env.DB, qual);
+            const matched = await findMatchingJobsForQualification(env.DB, qual, true);
             return json({ success: true, data: matched.slice(0, 30) });
         }
 
@@ -4409,6 +4409,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 letterNo: String(body.letterNo || "").trim(),
                 letterDate: String(body.letterDate || "").trim(),
                 cert: Boolean(body.cert),
+                has_license: Boolean(body.has_license),
+                license_type: String(body.license_type || "").trim(),
                 saved_at: new Date().toISOString(),
             };
             await env.DB.prepare(
@@ -4441,7 +4443,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (!qual) {
                 return json({ success: true, qualification: null, data: [] });
             }
-            const matched = await findMatchingJobsForQualification(env.DB, qual);
+            const matched = await findMatchingJobsForQualification(env.DB, qual, true);
             return json({ success: true, qualification: qual, data: matched.slice(0, 50) });
         }
 
@@ -6271,6 +6273,24 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     }
 }
 
+const GENERIC_QUAL_TOKENS = new Set([
+    "วิศวกรรม",
+    "วิศวกร",
+    "วิทยาศาสตร์",
+    "เทคโนโลยี",
+    "บริหาร",
+    "บริหารธุรกิจ",
+    "ศึกษาศาสตร์",
+    "ครุศาสตร์",
+    "ศิลปศาสตร์",
+    "มนุษยศาสตร์",
+    "สังคมศาสตร์",
+    "การจัดการ",
+    "ทั่วไป",
+    "ประยุกต์",
+    "นานาชาติ",
+]);
+
 function buildQualificationKeywords(qual: any): Set<string> {
     const normalizeKw = (s: string) =>
         String(s || "").replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
@@ -6282,30 +6302,21 @@ function buildQualificationKeywords(qual: any): Set<string> {
     ];
     for (const raw of rawList) {
         const cleaned = normalizeKw(raw);
-        if (cleaned.length >= 2) keywords.add(cleaned);
-        for (const tok of cleaned.split(/[\s/()]+/)) {
-            if (tok.length >= 3) keywords.add(tok);
+        if (cleaned.length >= 3 && !GENERIC_QUAL_TOKENS.has(cleaned)) {
+            keywords.add(cleaned);
         }
-        if (cleaned.includes("วิศวกรรม")) {
-            keywords.add("วิศวกรรม");
-            keywords.add("วิศวกร");
-        }
-        if (cleaned.includes("นิติศาสตร์")) {
-            keywords.add("นิติศาสตร์");
-            keywords.add("นิติกร");
-        }
-        if (cleaned.includes("บัญชี")) {
-            keywords.add("บัญชี");
-        }
-        if (cleaned.includes("คอมพิวเตอร์") || cleaned.includes("สารสนเทศ")) {
-            keywords.add("คอมพิวเตอร์");
-            keywords.add("สารสนเทศ");
+        // Only for exact engineering sub-discipline (e.g. "วิศวกรรมโยธา" -> "โยธา", "วิศวกรรมไฟฟ้า" -> "ไฟฟ้า")
+        if (cleaned.startsWith("วิศวกรรม") && cleaned.length > "วิศวกรรม".length + 2) {
+            const sub = cleaned.slice("วิศวกรรม".length).trim();
+            if (sub.length >= 3 && !GENERIC_QUAL_TOKENS.has(sub)) {
+                keywords.add(sub);
+            }
         }
     }
     return keywords;
 }
 
-function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
+function evaluateJobMatch(row: any, qual: any, keywords: Set<string>, respectLicense = false) {
     let meta: any = {};
     if (typeof row.metadata === "string") {
         try { meta = JSON.parse(row.metadata); } catch {}
@@ -6317,6 +6328,21 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
     const rowLevels = String(row.education_levels || meta?.education_levels || "");
     const levelMatched = !level || !rowLevels || rowLevels.includes(level);
     if (!levelMatched) return null;
+
+    const requiresLicense = Boolean(Number(row.requires_license ?? meta?.requires_license ?? 0));
+    const licenseName = String(row.license_name || meta?.license_name || "");
+    if (respectLicense && requiresLicense) {
+        if (!qual?.has_license) return null;
+        if (qual?.license_type && licenseName) {
+            const userLic = String(qual.license_type).trim().toLowerCase();
+            const jobLic = licenseName.toLowerCase();
+            if (userLic && !jobLic.includes(userLic) && !userLic.includes(jobLic)) {
+                // Allow broad engineering match only if both mention กว. / วิศวกรรมควบคุม
+                const bothEng = userLic.includes("กว.") && jobLic.includes("กว.");
+                if (!bothEng) return null;
+            }
+        }
+    }
 
     const searchHaystack = `${row.title || ""} ${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
     let keywordHits = 0;
@@ -6342,8 +6368,8 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
             education_levels: rowLevels,
             education_requirement: row.education_requirement || "",
             accepted_majors: row.accepted_majors || "",
-            requires_license: Boolean(Number(row.requires_license ?? meta?.requires_license ?? 0)),
-            license_name: row.license_name || meta?.license_name || "",
+            requires_license: requiresLicense,
+            license_name: licenseName,
             match_type: keywordHits > 0 ? "exact" : "level",
             hit_terms: hitTerms.slice(0, 4),
             score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
@@ -6352,7 +6378,7 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
     return null;
 }
 
-async function findMatchingJobsForQualification(db: D1Database, qual: any) {
+async function findMatchingJobsForQualification(db: D1Database, qual: any, respectLicense = false) {
     const keywords = buildQualificationKeywords(qual);
     const { results: jobRows } = await db.prepare(
         `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, requires_license, license_name, metadata, created_at
@@ -6367,7 +6393,7 @@ async function findMatchingJobsForQualification(db: D1Database, qual: any) {
     for (const row of (jobRows || []) as any[]) {
         const deadline = parseThaiDeadline(row.application_end || "");
         if (deadline && deadline < now) continue;
-        const m = evaluateJobMatch(row, qual, keywords);
+        const m = evaluateJobMatch(row, qual, keywords, respectLicense);
         if (m) matched.push(m);
     }
     matched.sort((a, b) => b.score - a.score);
@@ -6399,7 +6425,7 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
 
             const matchedForUser: any[] = [];
             for (const job of newJobs) {
-                const m = evaluateJobMatch(job, qual, keywords);
+                const m = evaluateJobMatch(job, qual, keywords, true);
                 if (m && m.match_type === "exact") {
                     matchedForUser.push(m);
                 }
@@ -6408,7 +6434,7 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
             // Fallback: if no exact keyword match, check level-matched jobs
             if (matchedForUser.length === 0) {
                 for (const job of newJobs) {
-                    const m = evaluateJobMatch(job, qual, keywords);
+                    const m = evaluateJobMatch(job, qual, keywords, true);
                     if (m) matchedForUser.push(m);
                 }
             }

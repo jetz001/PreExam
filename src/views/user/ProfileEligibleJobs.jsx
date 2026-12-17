@@ -43,6 +43,23 @@ export default function ProfileEligibleJobs() {
     loadEligibleJobs();
   }, []);
 
+  const handleToggleLicense = async (nextHasLicense, nextType = qualification?.license_type || '') => {
+    if (!qualification) return;
+    try {
+      const res = await userService.saveQualification({
+        ...qualification,
+        has_license: nextHasLicense,
+        license_type: nextHasLicense ? nextType : '',
+      });
+      if (res?.success) {
+        toast.success(nextHasLicense ? 'บันทึกสถานะ: มีใบประกอบวิชาชีพแล้ว' : 'บันทึกสถานะ: ไม่มีใบประกอบวิชาชีพ');
+        await loadEligibleJobs();
+      }
+    } catch {
+      toast.error('อัปเดตสถานะใบประกอบวิชาชีพไม่สำเร็จ');
+    }
+  };
+
   const handleClearQualification = async () => {
     if (!window.confirm('ต้องการลบข้อมูลวุฒิที่บันทึกไว้ใช่ไหม?')) return;
     try {
@@ -176,6 +193,38 @@ export default function ProfileEligibleJobs() {
                 ))}
               </div>
             )}
+
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(qualification.has_license)}
+                  onChange={(e) => handleToggleLicense(e.target.checked)}
+                  className="h-4 w-4 rounded accent-indigo-600"
+                />
+                <span>มีใบอนุญาตประกอบวิชาชีพ</span>
+              </label>
+
+              {qualification.has_license ? (
+                <div className="flex items-center gap-2 flex-1 max-w-sm">
+                  <input
+                    type="text"
+                    defaultValue={qualification.license_type || ''}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() !== (qualification.license_type || '')) {
+                        handleToggleLicense(true, e.target.value.trim());
+                      }
+                    }}
+                    placeholder="ระบุใบประกอบ เช่น กว., ครู, พยาบาล"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <span className="text-[11px] font-semibold text-slate-500">
+                  (ระบบจะซ่อนและไม่แจ้งเตือนตำแหน่งที่บังคับใบประกอบวิชาชีพ)
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Matching Jobs List */}
