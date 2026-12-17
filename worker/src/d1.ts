@@ -1357,7 +1357,7 @@ export async function adminGetDashboardStats(db: D1Database) {
   bkkTime.setUTCHours(0, 0, 0, 0);
   const todayStartISO = new Date(bkkTime.getTime() - 7 * 60 * 60 * 1000).toISOString();
 
-  const [totalUsersRes, premiumUsersRes, paymentsRes, activeUsersRes, mauRes, ticketsRes, recentExamsRes, usersTrendRes, examsTrendRes] = await Promise.all([
+  const [totalUsersRes, premiumUsersRes, paymentsRes, activeUsersRes, mauRes, ticketsRes, recentExamsRes, questionCatalogsRes, usersTrendRes, examsTrendRes] = await Promise.all([
     db.prepare("SELECT COUNT(*) as count FROM users").first<{count: number}>(),
     db.prepare("SELECT COUNT(*) as count FROM users WHERE plan_type = 'premium' AND (premium_expiry IS NULL OR premium_expiry = '' OR premium_expiry > ?)").bind(nowIso()).first<{count: number}>(),
     db.prepare("SELECT amount, status, created_at FROM transactions").all(),
@@ -1365,6 +1365,7 @@ export async function adminGetDashboardStats(db: D1Database) {
     db.prepare("SELECT COUNT(*) as count FROM users WHERE last_active_at >= datetime('now', '-30 day')").first<{count: number}>(),
     db.prepare("SELECT COUNT(*) as count FROM tickets WHERE created_at >= datetime('now', '-1 day')").first<{count: number}>(),
     db.prepare("SELECT score, total_score, subject_scores, skill_scores, questions FROM exam_results ORDER BY datetime(taken_at) DESC LIMIT 300").all(),
+    db.prepare("SELECT id, catalogs FROM questions WHERE catalogs IS NOT NULL AND catalogs != '' AND catalogs != '[]'").all(),
     db.prepare("SELECT created_at FROM users WHERE created_at >= datetime('now', '-6 month')").all(),
     db.prepare("SELECT taken_at FROM exam_results WHERE taken_at >= datetime('now', '-6 month')").all()
   ]);
@@ -1375,7 +1376,29 @@ export async function adminGetDashboardStats(db: D1Database) {
   const mau = mauRes?.count || 0;
   const recentReports = ticketsRes?.count || 0;
 
-  // 1. Pain Points (Weakest Topics/Subjects from real exam_results)
+  // Map question_id -> most specific catalog topic (e.g. "อนุกรม", "เรียงประโยค", "Grammar")
+  const questionTopicMap = new Map<string, string>();
+  const extractCatalogTopic = (rawCatalogs: unknown): string => {
+    const parsed = parseStructuredValue<any>(rawCatalogs, null);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      for (let i = parsed.length - 1; i >= 0; i--) {
+        const val = typeof parsed[i] === "string" ? parsed[i].trim() : "";
+        if (val) return val;
+      }
+    } else if (typeof rawCatalogs === "string" && rawCatalogs.trim() && !rawCatalogs.trim().startsWith("[")) {
+      return rawCatalogs.split(",")[0].trim();
+    }
+    return "";
+  };
+
+  for (const qRow of (questionCatalogsRes.results || []) as any[]) {
+    const topic = extractCatalogTopic(qRow.catalogs);
+    if (qRow.id && topic) {
+      questionTopicMap.set(String(qRow.id), topic);
+    }
+  }
+
+  // 1. Pain Points (Weakest Granular Topics from real exam_results)
   const topicStats: Record<string, { correct: number; total: number }> = {};
   const addTopicStat = (rawLabel: unknown, correct: number, total: number) => {
     const label = typeof rawLabel === "string" ? rawLabel.split(",")[0].trim() : "";
@@ -1390,7 +1413,11 @@ export async function adminGetDashboardStats(db: D1Database) {
     if (Array.isArray(questionsArr) && questionsArr.length > 0) {
       for (const q of questionsArr) {
         if (!q || typeof q !== "object") continue;
-        const label = q.category || q.skill || q.subject;
+        const qId = q.question_id ?? q.id;
+        const catalogTopic =
+          (qId != null ? questionTopicMap.get(String(qId)) : "") ||
+          extractCatalogTopic(q.catalogs);
+        const label = catalogTopic || q.category || q.skill || q.subject;
         addTopicStat(label, q.is_correct ? 1 : 0, 1);
       }
       continue;
@@ -1435,11 +1462,11 @@ export async function adminGetDashboardStats(db: D1Database) {
     };
   });
 
-  // Prefer topics with at least 5 answered questions so single-question outliers don't dominate
-  const qualifiedTopics = allTopicEntries.filter((item) => item.total >= 5);
-  const painPoints = (qualifiedTopics.length >= 3 ? qualifiedTopics : allTopicEntries)
+  // Prefer topics with at least 3 answered questions so single-question outliers don't dominate
+  const qualifiedTopics = allTopicEntries.filter((item) => item.total >= 3);
+  const painPoints = (qualifiedTopics.length >= 5 ? qualifiedTopics : allTopicEntries)
     .sort((a, b) => a.score - b.score || b.total - a.total)
-    .slice(0, 5);
+    .slice(0, 10);
 
   // 2. Commercial Viability Score (Demand vs Engagement)
   let totalRevenue = 0;

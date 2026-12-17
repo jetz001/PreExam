@@ -2597,7 +2597,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
               choice_d: q.choice_d,
               category: q.category,
               subject: q.subject,
-              skill: q.skill
+              skill: q.skill,
+              catalogs: q.catalogs
             });
           }
 

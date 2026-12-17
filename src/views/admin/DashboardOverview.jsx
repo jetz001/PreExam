@@ -555,7 +555,7 @@ const DashboardOverview = () => {
                     </div>
 
                     {painPoints.length > 0 ? (
-                        <div className="space-y-3 flex-1">
+                        <div className="space-y-2.5 flex-1 max-h-72 overflow-y-auto pr-1">
                             {painPoints.map((item, idx) => {
                                 const label = item.topic || item.subject || 'ไม่ระบุหัวข้อ';
                                 const score = Math.max(0, Math.min(100, Number(item.score) || 0));
