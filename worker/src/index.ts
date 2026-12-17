@@ -4510,6 +4510,127 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             return json({ success: true, qualification: qual, has_license, license_type, data: matched.slice(0, 50) });
         }
 
+        // /api/users/scholarship-profile (GET & PUT)
+        if (url.pathname === "/api/users/scholarship-profile" && request.method === "GET") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureScholarshipSchema(env.DB);
+            const row = await env.DB.prepare(
+                "SELECT scholarship_profile_json, qualification_json, has_license, license_type FROM users WHERE id = ?"
+            )
+                .bind(String(auth.userId))
+                .first<{
+                    scholarship_profile_json?: string | null;
+                    qualification_json?: string | null;
+                    has_license?: number | null;
+                    license_type?: string | null;
+                }>();
+            let profile: any = null;
+            if (row?.scholarship_profile_json) {
+                try { profile = JSON.parse(row.scholarship_profile_json); } catch {}
+            }
+            let qual: any = null;
+            if (row?.qualification_json) {
+                try { qual = JSON.parse(row.qualification_json); } catch {}
+            }
+            return json({
+                success: true,
+                data: profile,
+                qualification_prefill: qual
+                    ? {
+                        level: qual.level || "",
+                        degree: qual.degree || "",
+                        branch: qual.branch || "",
+                        majorField: qual.majorField || "",
+                        tracks: Array.isArray(qual.tracks) ? qual.tracks : [],
+                    }
+                    : null,
+                has_license: Boolean(Number(row?.has_license ?? 0)),
+                license_type: String(row?.license_type ?? ""),
+            });
+        }
+
+        if (url.pathname === "/api/users/scholarship-profile" && request.method === "PUT") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureScholarshipSchema(env.DB);
+            const body = (await readJson(request)) as any;
+            if (!body) return json({ success: false, message: "Invalid payload" }, { status: 400 });
+
+            const ageNum = Number(body.age);
+            const gpaxNum = Number(body.gpax);
+            const profile = {
+                bachelor_major: String(body.bachelor_major || "").trim(),
+                bachelor_degree: String(body.bachelor_degree || "").trim(),
+                has_master: Boolean(body.has_master),
+                master_major: body.has_master ? String(body.master_major || "").trim() : "",
+                is_studying: Boolean(body.is_studying),
+                studying_level: body.is_studying ? String(body.studying_level || "ป.ตรี ปีสุดท้าย").trim() : "",
+                age: Number.isFinite(ageNum) && ageNum > 0 ? Math.round(ageNum) : null,
+                gpax: Number.isFinite(gpaxNum) && gpaxNum > 0 ? Math.min(4, Math.round(gpaxNum * 100) / 100) : null,
+                updated_at: new Date().toISOString(),
+            };
+
+            await env.DB.prepare("UPDATE users SET scholarship_profile_json = ?, updated_at = ? WHERE id = ?")
+                .bind(JSON.stringify(profile), new Date().toISOString(), String(auth.userId))
+                .run();
+
+            return json({ success: true, data: profile });
+        }
+
+        // /api/users/eligible-scholarships (GET)
+        if (url.pathname === "/api/users/eligible-scholarships" && request.method === "GET") {
+            const auth = await requireAuthUserId(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureScholarshipSchema(env.DB);
+
+            const row = await env.DB.prepare(
+                "SELECT scholarship_profile_json, qualification_json, has_license, license_type FROM users WHERE id = ?"
+            )
+                .bind(String(auth.userId))
+                .first<{
+                    scholarship_profile_json?: string | null;
+                    qualification_json?: string | null;
+                    has_license?: number | null;
+                    license_type?: string | null;
+                }>();
+
+            let profile: any = null;
+            if (row?.scholarship_profile_json) {
+                try { profile = JSON.parse(row.scholarship_profile_json); } catch {}
+            }
+            let qual: any = null;
+            if (row?.qualification_json) {
+                try { qual = JSON.parse(row.qualification_json); } catch {}
+            }
+
+            const { results: scholarshipRows } = await env.DB.prepare(
+                "SELECT * FROM scholarships WHERE status = 'published' ORDER BY program_type ASC, unit_code ASC"
+            ).all();
+
+            const list = (scholarshipRows || []) as any[];
+            if (!profile) {
+                return json({
+                    success: true,
+                    profile: null,
+                    qualification_prefill: qual
+                        ? { level: qual.level || "", degree: qual.degree || "", branch: qual.branch || "", majorField: qual.majorField || "" }
+                        : null,
+                    total_in_db: list.length,
+                    data: [],
+                });
+            }
+
+            const hasLicense = Boolean(Number(row?.has_license ?? 0));
+            const matched = matchScholarshipsForProfile(list, profile, qual, hasLicense);
+            return json({
+                success: true,
+                profile,
+                total_in_db: list.length,
+                data: matched,
+            });
+        }
+
         if (url.pathname === "/api/users/settings" && request.method === "PUT") {
             const auth = await requireAuthUserId(request, env);
             if ("error" in auth) return auth.error;
@@ -6759,6 +6880,142 @@ function parseThaiDeadline(dateStr: string) {
     d.setFullYear(year, monthIndex, day);
     d.setHours(23, 59, 59, 999);
     return d;
+}
+
+let scholarshipSchemaReady = false;
+async function ensureScholarshipSchema(db: D1Database) {
+    if (scholarshipSchemaReady) return;
+    await db.prepare(
+        `CREATE TABLE IF NOT EXISTS scholarships (
+            id TEXT PRIMARY KEY,
+            unit_code TEXT,
+            program_type TEXT,
+            program_label TEXT,
+            title TEXT,
+            agency TEXT,
+            study_level TEXT,
+            required_education TEXT,
+            accepted_majors TEXT,
+            accepts_bachelor INTEGER DEFAULT 1,
+            accepts_master INTEGER DEFAULT 0,
+            accepts_studying INTEGER DEFAULT 1,
+            accepts_graduated INTEGER DEFAULT 1,
+            min_gpax REAL DEFAULT 0,
+            max_age INTEGER DEFAULT 0,
+            requires_license INTEGER DEFAULT 0,
+            quota_count INTEGER DEFAULT 1,
+            application_end TEXT,
+            pdf_url TEXT,
+            source_url TEXT,
+            status TEXT DEFAULT 'published',
+            created_at TEXT,
+            updated_at TEXT
+        )`
+    ).run();
+    try {
+        await db.prepare("ALTER TABLE users ADD COLUMN scholarship_profile_json TEXT").run();
+    } catch {}
+    scholarshipSchemaReady = true;
+}
+
+function matchScholarshipsForProfile(rows: any[], profile: any, qual: any, hasLicense: boolean) {
+    const userAge = Number(profile?.age) || 0;
+    const userGpax = Number(profile?.gpax) || 0;
+    const isStudying = Boolean(profile?.is_studying);
+    const studyingLevel = String(profile?.studying_level || "");
+    const hasMaster = Boolean(profile?.has_master);
+
+    const normalizeKw = (s: string) =>
+        String(s || "").replace(/^(สาขาวิชา|สาขา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
+
+    const userKeywords = new Set<string>();
+    const rawMajors = [
+        profile?.bachelor_major || "",
+        profile?.master_major || "",
+        qual?.branch || "",
+        qual?.majorField || "",
+        ...(Array.isArray(qual?.tracks) ? qual.tracks : []),
+    ];
+    const subPrefixes = ["วิศวกรรม", "วิทยาการ", "เทคโนโลยี", "การจัดการ"];
+    for (const raw of rawMajors) {
+        const c = normalizeKw(raw);
+        if (c.length >= 3 && !GENERIC_QUAL_TOKENS.has(c)) userKeywords.add(c);
+        for (const pref of subPrefixes) {
+            if (c.startsWith(pref) && c.length > pref.length + 2) {
+                const sub = c.slice(pref.length).trim();
+                if (sub.length >= 3 && !GENERIC_QUAL_TOKENS.has(sub)) userKeywords.add(sub);
+            }
+        }
+    }
+    // Also add broad major if not empty (e.g. วิศวกรรมศาสตร์, นิติศาสตร์, รัฐศาสตร์)
+    const broadList = [profile?.bachelor_major, profile?.master_major, qual?.majorField]
+        .map((x) => normalizeKw(String(x || "")))
+        .filter((x) => x.length >= 3);
+
+    const matched: any[] = [];
+    for (const r of rows) {
+        const acceptsStudying = Number(r.accepts_studying) === 1;
+        const acceptsGraduated = Number(r.accepts_graduated) === 1;
+        const acceptsBachelor = Number(r.accepts_bachelor) === 1;
+        const acceptsMaster = Number(r.accepts_master) === 1;
+        const minGpax = Number(r.min_gpax) || 0;
+        const maxAge = Number(r.max_age) || 0;
+        const reqLicense = Number(r.requires_license) === 1;
+
+        // 1. Studying / Graduated check
+        if (isStudying) {
+            if (!acceptsStudying) continue;
+            // If studying Master's, they already hold a Bachelor's degree unless scholarship strictly requires studying Bachelor's final year (like UIS)
+            if (r.program_type === "uis" && studyingLevel.includes("ป.โท")) continue;
+        } else {
+            if (!acceptsGraduated) continue;
+        }
+
+        // 2. Degree level check
+        const userHasBach = !isStudying || studyingLevel.includes("ป.ตรี") || studyingLevel.includes("ป.โท");
+        const levelOk = (acceptsBachelor && userHasBach) || (acceptsMaster && hasMaster);
+        if (!levelOk) continue;
+
+        // 3. Age check
+        if (maxAge > 0 && userAge > 0 && userAge > maxAge) continue;
+
+        // 4. GPAX check
+        if (minGpax > 0 && userGpax > 0 && userGpax + 1e-9 < minGpax) continue;
+
+        // 5. License check (soft tag if missing, or skip if strict? Keep with warning badge so user sees license requirement)
+        const haystack = `${r.accepted_majors || ""} ${r.required_education || ""} ${r.title || ""}`.toLowerCase();
+        const isAllMajors = /ทุกสาขา|ไม่จำกัดสาขา/i.test(`${r.accepted_majors || ""} ${r.required_education || ""}`);
+
+        const hitTerms: string[] = [];
+        for (const kw of userKeywords) {
+            if (haystack.includes(kw)) hitTerms.push(kw);
+        }
+        if (hitTerms.length === 0) {
+            for (const b of broadList) {
+                if (haystack.includes(b)) hitTerms.push(b);
+            }
+        }
+
+        const hasExplicitMajors = String(r.accepted_majors || "").trim().length > 0;
+        if (hitTerms.length === 0 && !isAllMajors && hasExplicitMajors) {
+            continue;
+        }
+
+        const matchType = hitTerms.length > 0 ? "exact" : isAllMajors ? "all_majors" : "check_announcement";
+        const score = (matchType === "exact" ? 100 + hitTerms.length * 10 : matchType === "all_majors" ? 50 : 10) + (Number(r.quota_count) || 1) * 0.1;
+
+        matched.push({
+            ...r,
+            requires_license: reqLicense,
+            license_missing: reqLicense && !hasLicense,
+            match_type: matchType,
+            hit_terms: hitTerms.slice(0, 4),
+            score,
+        });
+    }
+
+    matched.sort((a, b) => b.score - a.score);
+    return matched;
 }
 
 let landingHeroCardsTableReady = false;

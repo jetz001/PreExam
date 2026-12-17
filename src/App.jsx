@@ -53,6 +53,7 @@ import Lobby from './views/Lobby';
 import Room from './views/Room';
 import ProfileLayout from './layouts/ProfileLayout';
 import ProfileDashboard from './views/user/ProfileDashboard';
+import ProfileEligibleScholarships from './views/user/ProfileEligibleScholarships';
 import ProfileHistoryOverview from './views/user/ProfileHistoryOverview';
 import ProfileHistory from './views/user/ProfileHistory';
 import ProfileBookmarks from './views/user/ProfileBookmarks';
@@ -167,6 +168,7 @@ function App() {
           <Route path="friends" element={<ProfileFriends />} />
           <Route path="questions" element={<ProfileQuestionBank />} />
           <Route path="eligible-jobs" element={<ProfileEligibleJobs />} />
+          <Route path="eligible-scholarships" element={<ProfileEligibleScholarships />} />
           <Route path="settings" element={<ProfileSettings />} />
         </Route>
 

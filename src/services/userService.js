@@ -46,6 +46,21 @@ const userService = {
         return response.data;
     },
 
+    getScholarshipProfile: async () => {
+        const response = await api.get(`/users/scholarship-profile?_t=${Date.now()}`);
+        return response.data;
+    },
+
+    saveScholarshipProfile: async (data) => {
+        const response = await api.put('/users/scholarship-profile', data);
+        return response.data;
+    },
+
+    getEligibleScholarships: async () => {
+        const response = await api.get(`/users/eligible-scholarships?_t=${Date.now()}`);
+        return response.data;
+    },
+
     clearQualification: async () => {
         const response = await api.delete('/users/qualification');
         return response.data;

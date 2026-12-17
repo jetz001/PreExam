@@ -62,6 +62,8 @@ export function generateStaticParams() {
     { slug: ['profile', 'threads'] },
     { slug: ['profile', 'messages'] },
     { slug: ['profile', 'friends'] },
+    { slug: ['profile', 'eligible-jobs'] },
+    { slug: ['profile', 'eligible-scholarships'] },
     { slug: ['profile', 'settings'] },
     { slug: ['arcade'] },
     { slug: ['arcade', 'space-quiz'] },
