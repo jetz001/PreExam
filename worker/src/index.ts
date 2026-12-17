@@ -3798,11 +3798,21 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 );
             }
 
-            const key = `hero-portraits/ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            const skipLibrary = Boolean(body?.skip_library);
+            const keyPrefix = skipLibrary ? "hero-backgrounds" : "hero-portraits";
+            const key = `${keyPrefix}/ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
             await env.BUCKET.put(key, imgBytes, {
                 httpMetadata: { contentType },
             });
             const image_url = `/api/media/${key}`;
+
+            if (skipLibrary) {
+                return json({
+                    success: true,
+                    provider,
+                    data: { image_url },
+                });
+            }
 
             const id = "hp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
             const now = new Date().toISOString();
@@ -3968,6 +3978,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     section: r.section,
                     news_id: r.news_id,
                     portrait_url: r.portrait_url || "",
+                    bg_image_url: r.bg_image_url || "",
                     is_pinned: Number(r.is_pinned) === 1,
                     sort_order: Number(r.sort_order) || 0,
                     created_at: r.created_at,
@@ -4021,6 +4032,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     section: r.section,
                     news_id: r.news_id,
                     portrait_url: r.portrait_url || "",
+                    bg_image_url: r.bg_image_url || "",
                     is_pinned: Number(r.is_pinned) === 1 ? 1 : 0,
                     sort_order: Number(r.sort_order) || 0,
                     created_at: r.created_at,
@@ -4043,6 +4055,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const section = body?.section === "scholarship" ? "scholarship" : "general";
             const news_id = String(body?.news_id || "").trim();
             const portrait_url = String(body?.portrait_url || "").trim();
+            const bg_image_url = String(body?.bg_image_url || "").trim();
             const is_pinned = body?.is_pinned ? 1 : 0;
             const sort_order = parseInt(String(body?.sort_order ?? "0"), 10) || 0;
 
@@ -4053,13 +4066,13 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const id = `lhc_${crypto.randomUUID().slice(0, 12)}`;
             const now = new Date().toISOString();
             await env.DB.prepare(
-                `INSERT INTO landing_hero_cards (id, section, news_id, portrait_url, is_pinned, sort_order, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-            ).bind(id, section, news_id, portrait_url, is_pinned, sort_order, now, now).run();
+                `INSERT INTO landing_hero_cards (id, section, news_id, portrait_url, bg_image_url, is_pinned, sort_order, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).bind(id, section, news_id, portrait_url, bg_image_url, is_pinned, sort_order, now, now).run();
 
             return json({
                 success: true,
-                data: { id, section, news_id, portrait_url, is_pinned, sort_order, created_at: now, updated_at: now },
+                data: { id, section, news_id, portrait_url, bg_image_url, is_pinned, sort_order, created_at: now, updated_at: now },
             }, { status: 201 });
         }
 
@@ -4080,17 +4093,18 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 : existing.section;
             const news_id = body?.news_id !== undefined ? String(body.news_id).trim() : existing.news_id;
             const portrait_url = body?.portrait_url !== undefined ? String(body.portrait_url).trim() : (existing.portrait_url || "");
+            const bg_image_url = body?.bg_image_url !== undefined ? String(body.bg_image_url).trim() : (existing.bg_image_url || "");
             const is_pinned = body?.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : (Number(existing.is_pinned) ? 1 : 0);
             const sort_order = body?.sort_order !== undefined ? (parseInt(String(body.sort_order), 10) || 0) : (Number(existing.sort_order) || 0);
             const now = new Date().toISOString();
 
             await env.DB.prepare(
-                `UPDATE landing_hero_cards SET section = ?, news_id = ?, portrait_url = ?, is_pinned = ?, sort_order = ?, updated_at = ? WHERE id = ?`
-            ).bind(section, news_id, portrait_url, is_pinned, sort_order, now, id).run();
+                `UPDATE landing_hero_cards SET section = ?, news_id = ?, portrait_url = ?, bg_image_url = ?, is_pinned = ?, sort_order = ?, updated_at = ? WHERE id = ?`
+            ).bind(section, news_id, portrait_url, bg_image_url, is_pinned, sort_order, now, id).run();
 
             return json({
                 success: true,
-                data: { id, section, news_id, portrait_url, is_pinned, sort_order, updated_at: now },
+                data: { id, section, news_id, portrait_url, bg_image_url, is_pinned, sort_order, updated_at: now },
             });
         }
 
@@ -5969,12 +5983,16 @@ async function ensureLandingHeroCardsTable(db: D1Database) {
             section TEXT NOT NULL,
             news_id TEXT NOT NULL,
             portrait_url TEXT,
+            bg_image_url TEXT,
             is_pinned INTEGER DEFAULT 0,
             sort_order INTEGER DEFAULT 0,
             created_at TEXT,
             updated_at TEXT
         )`
     ).run();
+    try {
+        await db.prepare("ALTER TABLE landing_hero_cards ADD COLUMN bg_image_url TEXT").run();
+    } catch {}
     landingHeroCardsTableReady = true;
 }
 

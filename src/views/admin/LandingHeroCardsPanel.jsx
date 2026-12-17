@@ -7,12 +7,21 @@ import {
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
+
+const DEFAULT_BG_PROMPTS = {
+  general:
+    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+  scholarship:
+    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+};
 
 const isScholarshipNews = (item) => {
   if (!item) return false;
@@ -28,6 +37,8 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
   const [newsSearch, setNewsSearch] = useState('');
   const [selectedNewsId, setSelectedNewsId] = useState('');
   const [selectedPortraitUrl, setSelectedPortraitUrl] = useState('');
+  const [bgImageUrl, setBgImageUrl] = useState('');
+  const [bgPrompt, setBgPrompt] = useState(DEFAULT_BG_PROMPTS.general);
   const [pinOnCreate, setPinOnCreate] = useState(true);
   const [listFilter, setListFilter] = useState('all');
 
@@ -84,12 +95,33 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
       ? '/images/hero/officer-specialist.png'
       : '/images/hero/officer-female-3.png');
 
+  const generateBgMutation = useMutation({
+    mutationFn: () =>
+      adminApi.generateHeroPortrait({
+        prompt: bgPrompt,
+        skip_library: true,
+      }),
+    onSuccess: (res) => {
+      const url = res?.data?.image_url;
+      if (url) {
+        setBgImageUrl(url);
+        toast.success('เจนภาพพื้นหลัง AI (เลเยอร์หลัง) สำเร็จ');
+      } else {
+        toast.error('ไม่ได้รับ URL ภาพพื้นหลัง');
+      }
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'เจนภาพพื้นหลังไม่สำเร็จ');
+    },
+  });
+
   const createMutation = useMutation({
     mutationFn: () =>
       adminApi.createLandingHeroCard({
         section,
         news_id: activeNews?.id,
         portrait_url: previewPortrait,
+        bg_image_url: bgImageUrl,
         is_pinned: pinOnCreate,
       }),
     onSuccess: () => {
@@ -157,6 +189,7 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
                 onClick={() => {
                   setSection('general');
                   setSelectedNewsId('');
+                  setBgPrompt(DEFAULT_BG_PROMPTS.general);
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'general'
@@ -173,6 +206,7 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
                 onClick={() => {
                   setSection('scholarship');
                   setSelectedNewsId('');
+                  setBgPrompt(DEFAULT_BG_PROMPTS.scholarship);
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'scholarship'
@@ -266,6 +300,55 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
             </div>
           </div>
 
+          {/* 3.5 AI Background Layer Generator */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Sparkles size={13} className="text-fuchsia-600" />
+                <span>4. เจนภาพพื้นหลัง AI (เลเยอร์หลัง) — มี Prompt ดีฟอลต์ให้พร้อม</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setBgPrompt(DEFAULT_BG_PROMPTS[section] || DEFAULT_BG_PROMPTS.general)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+              >
+                <RotateCcw size={11} />
+                <span>รีเซ็ตค่าเริ่มต้น</span>
+              </button>
+            </div>
+
+            <textarea
+              rows={2}
+              value={bgPrompt}
+              onChange={(e) => setBgPrompt(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+              placeholder="Prompt สำหรับเจนภาพพื้นหลัง..."
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={generateBgMutation.isPending || !bgPrompt.trim()}
+                onClick={() => generateBgMutation.mutate()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              >
+                <Sparkles size={14} />
+                <span>{generateBgMutation.isPending ? 'กำลังเจนพื้นหลัง...' : 'เจนพื้นหลัง AI (เลเยอร์หลัง)'}</span>
+              </button>
+
+              {bgImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setBgImageUrl('')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X size={12} />
+                  <span>ล้างรูปพื้นหลัง (ใช้สี Gradient เดิม)</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 4. Pin & Create */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer">
@@ -313,7 +396,24 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
                   : 'bg-gradient-to-br from-yellow-100 via-amber-50 to-orange-100 border-amber-300'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
+              {bgImageUrl && (
+                <>
+                  <img
+                    src={bgImageUrl}
+                    alt="Background layer preview"
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-0 ${
+                      isScholarship
+                        ? 'bg-gradient-to-r from-sky-50/90 via-blue-50/75 to-sky-100/35'
+                        : 'bg-gradient-to-r from-yellow-50/90 via-amber-50/75 to-amber-100/35'
+                    }`}
+                  />
+                </>
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-2 mb-2">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                     isScholarship ? 'bg-blue-600 text-white' : 'bg-amber-500 text-white'
@@ -329,7 +429,7 @@ export default function LandingHeroCardsPanel({ portraits = [] }) {
                 )}
               </div>
 
-              <div className="grid grid-cols-12 items-center gap-3">
+              <div className="relative z-10 grid grid-cols-12 items-center gap-3">
                 <div className="col-span-8 space-y-1.5">
                   <div className="text-sm font-black text-slate-900 line-clamp-2 leading-snug">
                     {activeNews?.title || 'เลือกข่าวเพื่อดูตัวอย่าง'}

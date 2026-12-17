@@ -184,7 +184,27 @@ export default function LandingNewsHeroSection({
                 className={`relative overflow-hidden rounded-[28px] border ${theme.cardBg} shadow-[0_24px_70px_rgba(8,3,28,0.42)]`}
               >
                 {/* Top Accent Bar */}
-                <div aria-hidden="true" className={`h-1.5 w-full bg-gradient-to-r ${theme.topBar}`} />
+                <div aria-hidden="true" className={`relative z-20 h-1.5 w-full bg-gradient-to-r ${theme.topBar}`} />
+
+                {/* Optional AI Generated Background Layer */}
+                {current.bg_image_url && (
+                  <>
+                    <img
+                      src={current.bg_image_url}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-0 ${
+                        section === 'scholarship'
+                          ? 'bg-gradient-to-r from-sky-50/90 via-blue-50/75 to-sky-100/35'
+                          : 'bg-gradient-to-r from-yellow-50/90 via-amber-50/75 to-amber-100/35'
+                      }`}
+                    />
+                  </>
+                )}
 
                 {/* Background Layer: Playful Yellow / Hopeful Blue Decorative Glows */}
                 <div
