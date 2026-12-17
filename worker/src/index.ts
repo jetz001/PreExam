@@ -3628,7 +3628,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     .slice(0, 5);
 
                 const { results: portraitRows } = await env.DB.prepare(
-                    "SELECT * FROM hero_portraits WHERE is_active = 1 ORDER BY sort_order ASC, created_at ASC"
+                    "SELECT * FROM hero_portraits WHERE is_active = 1 AND (asset_type IS NULL OR asset_type != 'background') ORDER BY sort_order ASC, created_at ASC"
                 ).all();
                 const portraits = (portraitRows || []) as any[];
                 const usedIds = new Set<string>();
@@ -3798,34 +3798,26 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 );
             }
 
-            const skipLibrary = Boolean(body?.skip_library);
-            const keyPrefix = skipLibrary ? "hero-backgrounds" : "hero-portraits";
+            const assetType = body?.asset_type === "background" ? "background" : "portrait";
+            const keyPrefix = assetType === "background" ? "hero-backgrounds" : "hero-portraits";
             const key = `${keyPrefix}/ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
             await env.BUCKET.put(key, imgBytes, {
                 httpMetadata: { contentType },
             });
             const image_url = `/api/media/${key}`;
 
-            if (skipLibrary) {
-                return json({
-                    success: true,
-                    provider,
-                    data: { image_url },
-                });
-            }
-
-            const id = "hp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+            const id = (assetType === "background" ? "hb_" : "hp_") + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
             const now = new Date().toISOString();
             await env.DB.prepare(
-                "INSERT INTO hero_portraits (id, label, ministry_tag, image_url, is_active, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)"
+                "INSERT INTO hero_portraits (id, label, ministry_tag, image_url, is_active, sort_order, asset_type, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)"
             )
-                .bind(id, label, ministry_tag, image_url, sort_order, now, now)
+                .bind(id, label, ministry_tag, image_url, sort_order, assetType, now, now)
                 .run();
 
             return json({
                 success: true,
                 provider,
-                data: { id, label, ministry_tag, image_url, is_active: 1, sort_order, created_at: now, updated_at: now },
+                data: { id, label, ministry_tag, image_url, is_active: 1, sort_order, asset_type: assetType, created_at: now, updated_at: now },
             });
         }
 
@@ -6007,10 +5999,14 @@ async function ensureHeroPortraitsTable(db: D1Database) {
             image_url TEXT NOT NULL,
             is_active INTEGER DEFAULT 1,
             sort_order INTEGER DEFAULT 0,
+            asset_type TEXT DEFAULT 'portrait',
             created_at TEXT,
             updated_at TEXT
         )`
     ).run();
+    try {
+        await db.prepare("ALTER TABLE hero_portraits ADD COLUMN asset_type TEXT DEFAULT 'portrait'").run();
+    } catch {}
 
     const row = await db.prepare("SELECT COUNT(*) as cnt FROM hero_portraits").first<{ cnt: number }>();
     if (!row || Number(row.cnt) === 0) {

@@ -34,10 +34,15 @@ export default function HeroPortraitsTab() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [aiPrompt, setAiPrompt] = useState(DEFAULT_HERO_PROMPT);
 
-  const { data: portraits = [], isLoading: loadingPortraits } = useQuery({
+  const { data: allHeroAssets = [], isLoading: loadingPortraits } = useQuery({
     queryKey: ['hero_portraits'],
     queryFn: adminApi.getHeroPortraits,
   });
+
+  const portraits = allHeroAssets.filter(
+    (item) => (item.asset_type || 'portrait') !== 'background'
+  );
+  const backgrounds = allHeroAssets.filter((item) => item.asset_type === 'background');
 
   const {
     data: top5Res,
@@ -249,7 +254,7 @@ export default function HeroPortraitsTab() {
       </div>
 
       {/* Landing Hero Card Generator for General News & Scholarships */}
-      <LandingHeroCardsPanel portraits={portraits} />
+      <LandingHeroCardsPanel portraits={portraits} backgrounds={backgrounds} />
 
       {/* Add / Edit Portrait Form */}
       <form
