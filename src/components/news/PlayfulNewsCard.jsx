@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
     Calendar,
@@ -30,6 +30,16 @@ const BORDER_COLORS = [
 ];
 
 const PlayfulNewsCard = ({ news, isHero = false, index = 0 }) => {
+    const [imgError, setImgError] = useState(false);
+    const bgImage =
+        news.image_url ||
+        news.metadata?.image_url ||
+        (Array.isArray(news.metadata?.extra_images) ? news.metadata.extra_images[0] : '') ||
+        news.thumbnail_url ||
+        news.banner ||
+        '';
+    const hasBgImage = Boolean(bgImage && !imgError);
+
     const cat = news.category || 'ข้อมูล';
     let displayTag = cat;
     let tagConfig = CATEGORY_TAG_CONFIG[cat] || { bg: '#059669', text: '#ffffff', Icon: Pin };
@@ -63,7 +73,23 @@ const PlayfulNewsCard = ({ news, isHero = false, index = 0 }) => {
                 to={`/news/${news.id}`}
                 className="n-card n-card-hero group p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8 no-underline text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00]"
             >
-                <div className="flex-1 min-w-0">
+                {hasBgImage && (
+                    <>
+                        <img
+                            src={bgImage}
+                            alt=""
+                            aria-hidden="true"
+                            onError={() => setImgError(true)}
+                            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <div
+                            className="absolute inset-0 bg-gradient-to-r from-[#120428]/95 via-[#1a0533]/80 to-[#1a0533]/45"
+                            aria-hidden="true"
+                        />
+                    </>
+                )}
+
+                <div className="relative z-10 flex-1 min-w-0">
                     <div className="n-tag" style={{ background: '#e11d48', color: '#ffffff' }}>
                         <Flame size={13} />
                         <span>ด่วนมาก</span>
@@ -100,7 +126,7 @@ const PlayfulNewsCard = ({ news, isHero = false, index = 0 }) => {
                 </div>
 
                 {/* Layered Glass Hero Icon Showcase */}
-                <div className="hidden md:flex items-center justify-center px-6 shrink-0" aria-hidden="true">
+                <div className="relative z-10 hidden md:flex items-center justify-center px-6 shrink-0" aria-hidden="true">
                     <div className="relative w-28 h-28 rounded-3xl bg-gradient-to-br from-amber-300/25 via-fuchsia-500/25 to-indigo-500/30 border border-white/25 backdrop-blur-xl flex items-center justify-center shadow-2xl group-hover:scale-105 transition-transform duration-300">
                         <Newspaper size={48} className="text-[#fde047]" strokeWidth={1.8} />
                         <span className="absolute -top-2.5 -right-2.5 w-9 h-9 rounded-2xl bg-gradient-to-br from-[#fde047] to-[#f59e0b] text-[#1a0533] flex items-center justify-center shadow-lg border border-white/40">
@@ -117,19 +143,35 @@ const PlayfulNewsCard = ({ news, isHero = false, index = 0 }) => {
             to={`/news/${news.id}`}
             className="n-card group no-underline text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00]"
         >
-            {/* Top Border Accent */}
-            <div className="n-card-accent" style={{ background: accentGradient }} />
+            {hasBgImage && (
+                <>
+                    <img
+                        src={bgImage}
+                        alt=""
+                        aria-hidden="true"
+                        onError={() => setImgError(true)}
+                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div
+                        className="absolute inset-0 bg-gradient-to-t from-[#120428]/95 via-[#1a0533]/80 to-[#1a0533]/45"
+                        aria-hidden="true"
+                    />
+                </>
+            )}
 
-            <div className="n-tag" style={{ background: tagConfig.bg, color: tagConfig.text }}>
+            {/* Top Border Accent */}
+            <div className="n-card-accent z-10" style={{ background: accentGradient }} />
+
+            <div className="n-tag relative z-10" style={{ background: tagConfig.bg, color: tagConfig.text }}>
                 <TagIcon size={12} />
                 <span>{displayTag}</span>
             </div>
 
-            <h3 className="text-base font-extrabold mb-4 leading-snug flex-1 break-words text-white group-hover:text-[#fde047] transition-colors">
+            <h3 className="relative z-10 text-base font-extrabold mb-4 leading-snug flex-1 break-words text-white group-hover:text-[#fde047] transition-colors">
                 {news.title}
             </h3>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs text-white/75 font-medium mt-auto pt-3 border-t border-white/10">
+            <div className="relative z-10 flex flex-wrap items-center gap-2 text-xs text-white/80 font-medium mt-auto pt-3 border-t border-white/15">
                 <span className="inline-flex items-center gap-1.5">
                     <Calendar size={13} className="text-amber-300" />
                     {hasValidDate
