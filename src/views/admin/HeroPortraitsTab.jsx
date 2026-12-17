@@ -27,25 +27,25 @@ const DEFAULT_HERO_PROMPT =
 
 const DEFAULT_BG_PROMPTS = {
   general:
-    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+    'Abstract pastel yellow and warm gold gradient wallpaper, cheerful minimal geometric circles and soft sunlight glow, clean modern graphic design',
   scholarship:
-    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
+    'Abstract sky blue and royal blue gradient wallpaper, hopeful glowing sunrise light rays and soft clouds, clean modern graphic design',
 };
 
 const RANDOM_BG_PROMPTS = {
   general: [
-    'Playful soft pastel yellow and warm cream abstract background, cheerful subtle geometric shapes and soft light bokeh, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
-    'Bright cheerful buttercup yellow and soft peach gradient backdrop, floating translucent circles and warm sunbeam glow, playful modern minimalist editorial background, no text, no people, no watermark',
-    'Warm lemon-cream and soft amber abstract paper-cut waves background, joyful gentle light highlights, clean smooth commercial backdrop, no text, no people, no watermark',
-    'Fun sunny pastel yellow and honey gold soft mesh gradient background, subtle sparkling light dots and airy modern composition, no text, no people, no watermark',
-    'Soft canary yellow and warm ivory studio backdrop with playful minimalist curved ribbons and soft ambient glow, clean modern aesthetic, no text, no people, no watermark',
+    'Abstract pastel yellow and warm gold gradient wallpaper, cheerful minimal geometric circles and soft sunlight glow, clean modern graphic design',
+    'Sunny lemon yellow and soft amber abstract waves background, playful minimalist vector illustration, bright joyful mood',
+    'Warm golden yellow and soft orange pastel bokeh wallpaper, modern clean graphic art, cheerful bright atmosphere',
+    'Playful pastel yellow paper-cut layered waves background, subtle warm sunlight highlights, clean minimalist graphic design',
+    'Bright canary yellow and soft honey gradient backdrop with floating geometric shapes, cheerful modern editorial wallpaper',
   ],
   scholarship: [
-    'Hopeful soft sky blue and gentle royal blue abstract background, inspiring subtle light rays and soft glowing horizon, clean modern studio gradient, minimal aesthetic, no text, no people, no watermark',
-    'Dreamy cerulean blue and soft periwinkle sunrise sky background, uplifting warm morning light beams through airy clouds, hopeful minimal aesthetic, no text, no people, no watermark',
-    'Inspiring azure blue and soft indigo glassmorphic waves background, gentle glowing light particles representing future opportunity, clean modern backdrop, no text, no people, no watermark',
-    'Serene powder blue and bright cobalt gradient background with soft ascending light streaks, hopeful academic and bright future atmosphere, minimal clean design, no text, no people, no watermark',
-    'Soft ocean sky blue and luminous cyan abstract aurora background, calm inspiring studio lighting, clean minimalist composition, no text, no people, no watermark',
+    'Abstract sky blue and royal blue gradient wallpaper, hopeful glowing sunrise light rays and soft clouds, clean modern graphic design',
+    'Dreamy cerulean blue and indigo horizon wallpaper, inspiring morning sunlight beams, calm hopeful atmosphere, modern graphic art',
+    'Bright azure blue and soft cyan abstract waves background, glowing light particles, hopeful futuristic minimalist design',
+    'Serene powder blue and cobalt gradient wallpaper with ascending light streaks, clean modern academic graphic design',
+    'Soft ocean blue and luminous sky aurora abstract background, peaceful inspiring modern gradient illustration',
   ],
 };
 

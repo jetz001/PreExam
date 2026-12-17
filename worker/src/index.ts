@@ -3767,24 +3767,42 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
 
             // 2) Fallback / Default: Cloudflare Workers AI (Free tier built-in, no external key needed)
             if (!imgBytes && env.AI) {
-                try {
-                    const aiRes: any = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-                        prompt: finalPrompt,
-                        steps: 6,
-                    });
-                    if (aiRes?.image) {
-                        const binStr = atob(aiRes.image);
-                        const arr = new Uint8Array(binStr.length);
-                        for (let i = 0; i < binStr.length; i++) arr[i] = binStr.charCodeAt(i);
-                        imgBytes = arr;
-                        contentType = "image/jpeg";
-                        ext = "jpg";
-                        provider = "cloudflare_workers_ai";
-                    } else {
-                        errors.push("cf_ai_empty_image");
+                const cfModels = [
+                    "@cf/black-forest-labs/flux-1-schnell",
+                    "@cf/bytedance/stable-diffusion-xl-lightning",
+                    "@cf/stabilityai/stable-diffusion-xl-base-1.0",
+                ];
+                for (const modelId of cfModels) {
+                    if (imgBytes) break;
+                    try {
+                        const aiInput = modelId.includes("flux")
+                            ? { prompt: finalPrompt, steps: 6 }
+                            : { prompt: finalPrompt };
+                        const aiRes: any = await env.AI.run(modelId as any, aiInput);
+                        if (aiRes instanceof ReadableStream) {
+                            imgBytes = new Uint8Array(await new Response(aiRes).arrayBuffer());
+                            contentType = "image/png";
+                            ext = "png";
+                            provider = `cloudflare_workers_ai:${modelId.split("/").pop()}`;
+                        } else if (aiRes instanceof Uint8Array) {
+                            imgBytes = aiRes;
+                            contentType = "image/png";
+                            ext = "png";
+                            provider = `cloudflare_workers_ai:${modelId.split("/").pop()}`;
+                        } else if (aiRes?.image) {
+                            const binStr = atob(aiRes.image);
+                            const arr = new Uint8Array(binStr.length);
+                            for (let i = 0; i < binStr.length; i++) arr[i] = binStr.charCodeAt(i);
+                            imgBytes = arr;
+                            contentType = "image/jpeg";
+                            ext = "jpg";
+                            provider = `cloudflare_workers_ai:${modelId.split("/").pop()}`;
+                        } else {
+                            errors.push(`${modelId.split("/").pop()}: empty`);
+                        }
+                    } catch (err: any) {
+                        errors.push(`${modelId.split("/").pop()}: ${err?.message || "failed"}`);
                     }
-                } catch (err: any) {
-                    errors.push(`cf_ai_err: ${err?.message || "failed"}`);
                 }
             }
 
