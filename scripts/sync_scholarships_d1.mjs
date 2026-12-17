@@ -127,13 +127,20 @@ function parseQualifications(block, programType) {
   let accepts_master = /ปริญญาโท/.test(b) ? 1 : 0;
   if (!accepts_bachelor && !accepts_master) accepts_bachelor = 1;
 
-  let study_level = "ป.โท";
-  if (/โท\s*-\s*เอก|โท-เอก|ปริญญาโท-เอก/.test(b)) study_level = "ป.โท-เอก";
-  else if (/\bเอก\b|ปริญญาเอก/.test(b) && !/\bโท\b/.test(b)) study_level = "ป.เอก";
-
-  // Extract accepted majors from the qualification clause (starting at "กำลังศึกษา" / "สำเร็จการศึกษา" / "ได้รับปริญญา" / "เป็นผู้")
   const reqIdx = b.search(/(?:-\s*)?(?:1\.\s*)?(?:เป็นผู้|กำลังศึกษา|ได้รับปริญญา|สำเร็จการศึกษา)/);
+  const head = reqIdx !== -1 ? b.slice(0, reqIdx) : b;
   const qualPart = reqIdx !== -1 ? b.slice(reqIdx) : b;
+
+  let study_level = "ป.โท";
+  if (programType === "uis") {
+    study_level = "ป.โท";
+  } else if (/โท\s*-\s*เอก|โท-เอก|ปริญญาโท\s*-\s*เอก/.test(head)) {
+    study_level = "ป.โท-เอก";
+  } else if (/\sเอก\s|ระดับปริญญาเอก/.test(head)) {
+    study_level = "ป.เอก";
+  } else if (/สำเร็จการศึกษาระดับปริญญาโท|ได้รับปริญญาโท/.test(qualPart) && !/ปริญญาตรี/.test(qualPart)) {
+    study_level = "ป.เอก";
+  }
 
   const majorSet = new Set();
   if (/ทุกสาขาวิชา|ไม่จำกัดสาขา/.test(qualPart)) {
