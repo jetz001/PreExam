@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   FileText,
   GraduationCap,
@@ -23,6 +24,110 @@ const PROGRAM_TABS = [
   { key: 'scholar_scitech', label: 'ทุนวิทย์-เทคโนฯ อว.' },
   { key: 'uis', label: 'ทุน UIS' },
 ];
+
+const COMMON_OCSC_MAJORS = [
+  'วิศวกรรมศาสตร์',
+  'วิศวกรรมวัสดุ',
+  'วิศวกรรมโยธา',
+  'วิศวกรรมไฟฟ้า',
+  'วิศวกรรมเครื่องกล',
+  'วิศวกรรมเคมี',
+  'วิศวกรรมสิ่งแวดล้อม',
+  'วิศวกรรมอุตสาหการ',
+  'วิศวกรรมคอมพิวเตอร์',
+  'วิศวกรรมเกษตร',
+  'วิทยาการคอมพิวเตอร์',
+  'เทคโนโลยีสารสนเทศ',
+  'วิทยาศาสตร์กายภาพ',
+  'วิทยาศาสตร์ชีวภาพ',
+  'เคมี',
+  'ฟิสิกส์',
+  'ชีววิทยา',
+  'คณิตศาสตร์',
+  'สถิติ',
+  'นิติศาสตร์',
+  'รัฐศาสตร์',
+  'รัฐประศาสนศาสตร์',
+  'เศรษฐศาสตร์',
+  'การบัญชี',
+  'การเงิน',
+  'บริหารธุรกิจ',
+  'การจัดการ',
+  'เกษตรศาสตร์',
+  'วิทยาศาสตร์และเทคโนโลยีการอาหาร',
+  'เทคโนโลยีชีวภาพ',
+  'วิทยาการสิ่งแวดล้อมและทรัพยากรธรรมชาติ',
+  'สาธารณสุขศาสตร์',
+  'พยาบาลศาสตร์',
+  'เภสัชศาสตร์',
+  'สัตวแพทยศาสตร์',
+  'สถาปัตยกรรมศาสตร์',
+  'นิเทศศาสตร์',
+  'อักษรศาสตร์ / ศิลปศาสตร์ / มนุษยศาสตร์',
+  'ครุศาสตร์ / ศึกษาศาสตร์',
+  'จิตวิทยา',
+];
+
+function MajorCombobox({ value, onChange, placeholder, inputClassName }) {
+  const [open, setOpen] = useState(false);
+  const q = String(value || '').trim().toLowerCase();
+  const filtered = q
+    ? COMMON_OCSC_MAJORS.filter((m) => m.toLowerCase().includes(q))
+    : COMMON_OCSC_MAJORS;
+
+  return (
+    <div className="relative">
+      <div className="relative flex items-center">
+        <input
+          type="text"
+          value={value}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+          }}
+          placeholder={placeholder}
+          className={`${inputClassName} pr-10`}
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((prev) => !prev);
+          }}
+          title="เลือกจากรายการสาขาวิชา ก.พ."
+          className="absolute right-2.5 text-slate-500 hover:text-slate-800 cursor-pointer p-1"
+        >
+          <ChevronDown size={17} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+
+      {open && filtered.length > 0 && (
+        <div className="absolute z-30 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl py-1 text-slate-900">
+          {filtered.map((item) => (
+            <button
+              key={item}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(item);
+                setOpen(false);
+              }}
+              className={`w-full text-left px-3.5 py-2 text-xs sm:text-sm hover:bg-amber-50 transition-colors cursor-pointer flex items-center justify-between ${
+                value === item ? 'bg-amber-100/70 font-extrabold text-amber-950' : 'font-medium'
+              }`}
+            >
+              <span>{item}</span>
+              {value === item && <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const getProgramBadge = (programType) => {
   switch (programType) {
@@ -200,14 +305,13 @@ export default function ProfileEligibleScholarships() {
           {/* Bachelor */}
           <div>
             <label className="block text-xs font-bold text-white/85 mb-1.5">
-              วุฒิ ป.ตรี (สาขาวิชา / วิชาเอก)
+              วุฒิ ป.ตรี (พิมพ์หรือเลือกจากรายการสาขาวิชา)
             </label>
-            <input
-              type="text"
+            <MajorCombobox
               value={bachelorMajor}
-              onChange={(e) => setBachelorMajor(e.target.value)}
-              placeholder="เช่น วิศวกรรมวัสดุ, นิติศาสตร์, วิทยาการคอมพิวเตอร์"
-              className="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              onChange={setBachelorMajor}
+              placeholder="พิมพ์หรือกดเลือก เช่น วิศวกรรมวัสดุ, นิติศาสตร์"
+              inputClassName="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
             />
           </div>
 
@@ -307,12 +411,11 @@ export default function ProfileEligibleScholarships() {
               <span>ฉันมีวุฒิปริญญาโท (ป.โท) แล้ว</span>
             </label>
             {hasMaster && (
-              <input
-                type="text"
+              <MajorCombobox
                 value={masterMajor}
-                onChange={(e) => setMasterMajor(e.target.value)}
-                placeholder="ระบุสาขาวิชา ป.โท เช่น วิศวกรรมวัสดุ, บริหารธุรกิจ"
-                className="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+                onChange={setMasterMajor}
+                placeholder="พิมพ์หรือกดเลือกสาขา ป.โท เช่น วิศวกรรมวัสดุ, บริหารธุรกิจ"
+                inputClassName="w-full rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
               />
             )}
           </div>
