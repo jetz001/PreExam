@@ -3769,16 +3769,14 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (!imgBytes && env.AI) {
                 const cfModels = [
                     "@cf/black-forest-labs/flux-1-schnell",
-                    "@cf/bytedance/stable-diffusion-xl-lightning",
-                    "@cf/stabilityai/stable-diffusion-xl-base-1.0",
+                    "@cf/leonardo/lucid-origin",
                 ];
                 for (const modelId of cfModels) {
                     if (imgBytes) break;
                     try {
-                        const randomSeed = Math.floor(Math.random() * 2147483647);
                         const aiInput = modelId.includes("flux")
-                            ? { prompt: finalPrompt, steps: 6, seed: randomSeed }
-                            : { prompt: finalPrompt, seed: randomSeed };
+                            ? { prompt: finalPrompt, steps: 6 }
+                            : { prompt: finalPrompt };
                         const aiRes: any = await env.AI.run(modelId as any, aiInput);
                         if (aiRes instanceof ReadableStream) {
                             imgBytes = new Uint8Array(await new Response(aiRes).arrayBuffer());
