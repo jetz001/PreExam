@@ -540,50 +540,101 @@ const DashboardOverview = () => {
                     )}
                 </div>
 
-                {/* Pain Points / Weakest Subjects */}
+                {/* Pain Points / Weakest Topics */}
                 <div className="rounded-2xl bg-white/90 backdrop-blur-sm p-6 border border-slate-200/80 shadow-sm flex flex-col">
                     <div className="flex items-center justify-between mb-4">
                         <div>
                             <h3 className="text-lg font-bold text-slate-800">
-                                วิชาที่ผู้สอบทำคะแนนได้น้อย <span className="text-sm font-medium text-slate-500">(Weakest Subjects)</span>
+                                หัวข้อเรื่องที่ผู้สอบทำคะแนนได้น้อย <span className="text-sm font-medium text-slate-500">(Weakest Topics)</span>
                             </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">คะแนนเฉลี่ยรายวิชาที่ควรเสริมคลังข้อสอบ</p>
+                            <p className="text-xs text-slate-500 mt-0.5">เรียงจากหัวข้อที่อัตราการตอบถูกต่ำที่สุดจากผลสอบจริง</p>
                         </div>
-                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-xs font-semibold">
+                        <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70 text-xs font-semibold shrink-0">
                             Pain Points
                         </span>
                     </div>
 
                     {painPoints.length > 0 ? (
-                        <div className="h-56 w-full">
-                            <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                                <BarChart data={painPoints} layout="vertical">
-                                    <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
-                                    <XAxis type="number" hide />
-                                    <YAxis dataKey="subject" type="category" width={90} stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                                    <Tooltip
-                                        cursor={{ fill: '#f8fafc' }}
-                                        contentStyle={{
-                                            borderRadius: '12px',
-                                            border: '1px solid #e2e8f0',
-                                            boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)',
-                                        }}
-                                    />
-                                    <Bar dataKey="score" fill="#4f46e5" radius={[0, 8, 8, 0]} barSize={22} />
-                                </BarChart>
-                            </ResponsiveContainer>
+                        <div className="space-y-3 flex-1">
+                            {painPoints.map((item, idx) => {
+                                const label = item.topic || item.subject || 'ไม่ระบุหัวข้อ';
+                                const score = Math.max(0, Math.min(100, Number(item.score) || 0));
+                                const hasCounts = Number(item.total) > 0;
+                                const isCritical = score < 50;
+                                const isWarning = score >= 50 && score < 70;
+                                const barColor = isCritical
+                                    ? 'bg-rose-500'
+                                    : isWarning
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500';
+                                const badgeStyle = isCritical
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200/80'
+                                    : isWarning
+                                        ? 'bg-amber-50 text-amber-700 border-amber-200/80'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+
+                                return (
+                                    <div key={`${label}-${idx}`} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
+                                        <div className="flex items-center justify-between gap-3 mb-1.5">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-200/80 text-[11px] font-bold text-slate-700">
+                                                    {idx + 1}
+                                                </span>
+                                                <span className="text-sm font-semibold text-slate-800 truncate" title={label}>
+                                                    {label}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                {hasCounts && (
+                                                    <span className="text-[11px] text-slate-500 hidden sm:inline">
+                                                        ({Number(item.correct || 0).toLocaleString()}/{Number(item.total).toLocaleString()} ข้อ)
+                                                    </span>
+                                                )}
+                                                <span className={`px-2 py-0.5 rounded-full border text-xs font-bold tabular-nums ${badgeStyle}`}>
+                                                    ถูก {score}%
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                                            <div
+                                                className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                                                style={{ width: `${Math.max(4, score)}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     ) : (
                         <div className="h-56 flex items-center justify-center rounded-xl border border-dashed border-slate-200 text-sm text-slate-500">
-                            ยังไม่มีข้อมูลคะแนนจุดอ่อนรายวิชา
+                            ยังไม่มีข้อมูลผลสอบเพียงพอสำหรับวิเคราะห์จุดอ่อนรายหัวข้อ
                         </div>
                     )}
 
-                    <div className="flex items-start gap-2.5 mt-4 p-3.5 bg-rose-50/90 border border-rose-200/70 rounded-xl">
-                        <AlertTriangle className="text-rose-500 mt-0.5 flex-shrink-0" size={16} />
-                        <p className="text-xs sm:text-sm text-rose-700 leading-relaxed">
-                            <strong>Action Needed:</strong> คะแนนเฉลี่ยที่ต่ำในบางรายวิชาบ่งชี้ว่าผู้เรียนต้องการเนื้อหาสรุปหรือคลังข้อสอบฝึกซ้อมเพิ่มเติม
-                        </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mt-4 p-3.5 bg-rose-50/90 border border-rose-200/70 rounded-xl">
+                        <div className="flex items-start gap-2.5">
+                            <AlertTriangle className="text-rose-500 mt-0.5 flex-shrink-0" size={16} />
+                            <p className="text-xs sm:text-sm text-rose-700 leading-relaxed">
+                                {painPoints.length > 0 ? (
+                                    <>
+                                        <strong>Action Needed:</strong> หัวข้อ{' '}
+                                        <span className="font-semibold">"{painPoints[0].topic || painPoints[0].subject}"</span>{' '}
+                                        มีอัตราตอบถูกเพียง {painPoints[0].score}% ควรเสริมเนื้อหาสรุปหรือคลังข้อสอบฝึกซ้อมเพิ่มเติม
+                                    </>
+                                ) : (
+                                    <>
+                                        <strong>Action Needed:</strong> คะแนนเฉลี่ยที่ต่ำในบางหัวข้อบ่งชี้ว่าผู้เรียนต้องการเนื้อหาสรุปหรือคลังข้อสอบฝึกซ้อมเพิ่มเติม
+                                    </>
+                                )}
+                            </p>
+                        </div>
+                        <Link
+                            to="/admin/questions"
+                            className="inline-flex items-center gap-1 self-end sm:self-center shrink-0 text-xs font-semibold text-rose-700 hover:text-rose-800 px-3 py-1.5 rounded-lg bg-white/80 hover:bg-white border border-rose-200 transition-colors"
+                        >
+                            <span>เสริมคลังข้อสอบ</span>
+                            <ArrowUpRight size={14} />
+                        </Link>
                     </div>
                 </div>
             </section>

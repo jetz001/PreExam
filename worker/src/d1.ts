@@ -1357,14 +1357,14 @@ export async function adminGetDashboardStats(db: D1Database) {
   bkkTime.setUTCHours(0, 0, 0, 0);
   const todayStartISO = new Date(bkkTime.getTime() - 7 * 60 * 60 * 1000).toISOString();
 
-  const [totalUsersRes, premiumUsersRes, paymentsRes, activeUsersRes, mauRes, ticketsRes, questionsRes, usersTrendRes, examsTrendRes] = await Promise.all([
+  const [totalUsersRes, premiumUsersRes, paymentsRes, activeUsersRes, mauRes, ticketsRes, recentExamsRes, usersTrendRes, examsTrendRes] = await Promise.all([
     db.prepare("SELECT COUNT(*) as count FROM users").first<{count: number}>(),
     db.prepare("SELECT COUNT(*) as count FROM users WHERE plan_type = 'premium' AND (premium_expiry IS NULL OR premium_expiry = '' OR premium_expiry > ?)").bind(nowIso()).first<{count: number}>(),
     db.prepare("SELECT amount, status, created_at FROM transactions").all(),
     db.prepare("SELECT COUNT(*) as count FROM users WHERE last_active_at >= ?").bind(todayStartISO).first<{count: number}>(),
     db.prepare("SELECT COUNT(*) as count FROM users WHERE last_active_at >= datetime('now', '-30 day')").first<{count: number}>(),
     db.prepare("SELECT COUNT(*) as count FROM tickets WHERE created_at >= datetime('now', '-1 day')").first<{count: number}>(),
-    db.prepare("SELECT subject, AVG(difficulty) as avg_diff FROM questions WHERE subject IS NOT NULL AND subject != '' GROUP BY subject ORDER BY avg_diff DESC LIMIT 5").all(),
+    db.prepare("SELECT score, total_score, subject_scores, skill_scores, questions FROM exam_results ORDER BY datetime(taken_at) DESC LIMIT 300").all(),
     db.prepare("SELECT created_at FROM users WHERE created_at >= datetime('now', '-6 month')").all(),
     db.prepare("SELECT taken_at FROM exam_results WHERE taken_at >= datetime('now', '-6 month')").all()
   ]);
@@ -1375,12 +1375,71 @@ export async function adminGetDashboardStats(db: D1Database) {
   const mau = mauRes?.count || 0;
   const recentReports = ticketsRes?.count || 0;
 
-  // 1. Pain Points (Hardest Subjects)
-  const painPoints = (questionsRes.results || []).map((row: any) => ({
-      subject: row.subject || 'Unknown',
-      // Convert 1-5 difficulty to 0-100 score
-      score: Math.min(100, Math.round(((Number(row.avg_diff) || 3) / 5) * 100))
-  }));
+  // 1. Pain Points (Weakest Topics/Subjects from real exam_results)
+  const topicStats: Record<string, { correct: number; total: number }> = {};
+  const addTopicStat = (rawLabel: unknown, correct: number, total: number) => {
+    const label = typeof rawLabel === "string" ? rawLabel.split(",")[0].trim() : "";
+    if (!label || total <= 0) return;
+    if (!topicStats[label]) topicStats[label] = { correct: 0, total: 0 };
+    topicStats[label].correct += Math.max(0, correct);
+    topicStats[label].total += total;
+  };
+
+  for (const row of (recentExamsRes.results || []) as any[]) {
+    const questionsArr = parseStructuredValue<any[]>(row.questions, []);
+    if (Array.isArray(questionsArr) && questionsArr.length > 0) {
+      for (const q of questionsArr) {
+        if (!q || typeof q !== "object") continue;
+        const label = q.category || q.skill || q.subject;
+        addTopicStat(label, q.is_correct ? 1 : 0, 1);
+      }
+      continue;
+    }
+
+    const skillScores = parseStructuredValue<Record<string, any>>(row.skill_scores, {});
+    if (skillScores && typeof skillScores === "object" && Object.keys(skillScores).length > 0) {
+      for (const [k, val] of Object.entries(skillScores)) {
+        if (val && typeof val === "object") {
+          addTopicStat(k, Number(val.score) || 0, Number(val.total) || 0);
+        } else {
+          const total = Math.max(1, Number(row.total_score) || 1);
+          addTopicStat(k, Number(val) || 0, total);
+        }
+      }
+      continue;
+    }
+
+    const subjectScores = parseStructuredValue<Record<string, any>>(row.subject_scores, {});
+    if (subjectScores && typeof subjectScores === "object" && Object.keys(subjectScores).length > 0) {
+      const keys = Object.keys(subjectScores);
+      for (const k of keys) {
+        const val = subjectScores[k];
+        if (val && typeof val === "object") {
+          addTopicStat(k, Number(val.score) || 0, Number(val.total) || 0);
+        } else {
+          const fallbackTotal = keys.length === 1 ? Math.max(1, Number(row.total_score) || 1) : 1;
+          addTopicStat(k, Number(val) || 0, fallbackTotal);
+        }
+      }
+    }
+  }
+
+  const allTopicEntries = Object.entries(topicStats).map(([subject, stat]) => {
+    const score = stat.total > 0 ? Math.min(100, Math.round((stat.correct / stat.total) * 100)) : 0;
+    return {
+      subject,
+      topic: subject,
+      score,
+      correct: stat.correct,
+      total: stat.total,
+    };
+  });
+
+  // Prefer topics with at least 5 answered questions so single-question outliers don't dominate
+  const qualifiedTopics = allTopicEntries.filter((item) => item.total >= 5);
+  const painPoints = (qualifiedTopics.length >= 3 ? qualifiedTopics : allTopicEntries)
+    .sort((a, b) => a.score - b.score || b.total - a.total)
+    .slice(0, 5);
 
   // 2. Commercial Viability Score (Demand vs Engagement)
   let totalRevenue = 0;
