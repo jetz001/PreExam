@@ -6276,6 +6276,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
 const GENERIC_QUAL_TOKENS = new Set([
     "วิศวกรรม",
     "วิศวกร",
+    "วิศวกรรมศาสตร์",
     "วิทยาศาสตร์",
     "เทคโนโลยี",
     "บริหาร",
@@ -6291,32 +6292,39 @@ const GENERIC_QUAL_TOKENS = new Set([
     "นานาชาติ",
 ]);
 
-function buildQualificationKeywords(qual: any): Set<string> {
+function buildQualificationKeywords(qual: any): { specific: Set<string>; broadMajor: string } {
     const normalizeKw = (s: string) =>
         String(s || "").replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
-    const keywords = new Set<string>();
-    const rawList = [
-        qual?.majorField || "",
+    const specific = new Set<string>();
+    const rawSpecific = [
         qual?.branch || "",
         ...(Array.isArray(qual?.tracks) ? qual.tracks : []),
     ];
-    for (const raw of rawList) {
+    for (const raw of rawSpecific) {
         const cleaned = normalizeKw(raw);
         if (cleaned.length >= 3 && !GENERIC_QUAL_TOKENS.has(cleaned)) {
-            keywords.add(cleaned);
+            specific.add(cleaned);
         }
-        // Only for exact engineering sub-discipline (e.g. "วิศวกรรมโยธา" -> "โยธา", "วิศวกรรมไฟฟ้า" -> "ไฟฟ้า")
         if (cleaned.startsWith("วิศวกรรม") && cleaned.length > "วิศวกรรม".length + 2) {
             const sub = cleaned.slice("วิศวกรรม".length).trim();
             if (sub.length >= 3 && !GENERIC_QUAL_TOKENS.has(sub)) {
-                keywords.add(sub);
+                specific.add(sub);
             }
         }
     }
-    return keywords;
+    const broadMajor = normalizeKw(qual?.majorField || "");
+    if (specific.size === 0 && broadMajor.length >= 3 && !GENERIC_QUAL_TOKENS.has(broadMajor)) {
+        specific.add(broadMajor);
+    }
+    return { specific, broadMajor };
 }
 
-function evaluateJobMatch(row: any, qual: any, keywords: Set<string>, respectLicense = false) {
+function evaluateJobMatch(
+    row: any,
+    qual: any,
+    keywordsObj: { specific: Set<string>; broadMajor: string },
+    respectLicense = false
+) {
     let meta: any = {};
     if (typeof row.metadata === "string") {
         try { meta = JSON.parse(row.metadata); } catch {}
@@ -6337,21 +6345,33 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>, respectLic
             const userLic = String(qual.license_type).trim().toLowerCase();
             const jobLic = licenseName.toLowerCase();
             if (userLic && !jobLic.includes(userLic) && !userLic.includes(jobLic)) {
-                // Allow broad engineering match only if both mention กว. / วิศวกรรมควบคุม
                 const bothEng = userLic.includes("กว.") && jobLic.includes("กว.");
                 if (!bothEng) return null;
             }
         }
     }
 
-    const searchHaystack = `${row.title || ""} ${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
+    const eduReqText = `${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
+    const searchHaystack = `${row.title || ""} ${eduReqText}`.toLowerCase();
     let keywordHits = 0;
     const hitTerms: string[] = [];
-    for (const kw of keywords) {
+    for (const kw of keywordsObj.specific) {
         if (searchHaystack.includes(kw)) {
             keywordHits++;
             hitTerms.push(kw);
         }
+    }
+
+    // Only allow broadMajor (e.g. "วิศวกรรมศาสตร์") to match if the job does NOT restrict a specific "ทาง..."
+    const jobRestrictsTrack = /(?:^|\s)ทาง[^\s,.;()]+/i.test(eduReqText);
+    if (
+        keywordHits === 0 &&
+        !jobRestrictsTrack &&
+        keywordsObj.broadMajor.length >= 3 &&
+        searchHaystack.includes(keywordsObj.broadMajor)
+    ) {
+        keywordHits++;
+        hitTerms.push(keywordsObj.broadMajor);
     }
 
     const isOpenAllMajors = /ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
