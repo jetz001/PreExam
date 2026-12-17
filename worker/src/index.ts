@@ -6240,6 +6240,21 @@ function buildQualificationKeywords(qual: any): Set<string> {
         for (const tok of cleaned.split(/[\s/()]+/)) {
             if (tok.length >= 3) keywords.add(tok);
         }
+        if (cleaned.includes("วิศวกรรม")) {
+            keywords.add("วิศวกรรม");
+            keywords.add("วิศวกร");
+        }
+        if (cleaned.includes("นิติศาสตร์")) {
+            keywords.add("นิติศาสตร์");
+            keywords.add("นิติกร");
+        }
+        if (cleaned.includes("บัญชี")) {
+            keywords.add("บัญชี");
+        }
+        if (cleaned.includes("คอมพิวเตอร์") || cleaned.includes("สารสนเทศ")) {
+            keywords.add("คอมพิวเตอร์");
+            keywords.add("สารสนเทศ");
+        }
     }
     return keywords;
 }
@@ -6267,8 +6282,8 @@ function evaluateJobMatch(row: any, qual: any, keywords: Set<string>) {
         }
     }
 
-    const isGeneralAnnouncement = /ตามประกาศ|ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
-    if (keywordHits > 0 || (level && rowLevels.includes(level) && isGeneralAnnouncement)) {
+    const isOpenAllMajors = /ทุกสาขา|ไม่จำกัดสาขา|ทุกทาง|สาขาวิชาใดสาขาวิชาหนึ่ง/i.test(String(row.education_requirement || ""));
+    if (keywordHits > 0 || (level && rowLevels.includes(level) && isOpenAllMajors)) {
         return {
             id: row.id,
             title: row.title,
