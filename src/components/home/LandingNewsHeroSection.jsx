@@ -182,7 +182,7 @@ export default function LandingNewsHeroSection({
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: direction > 0 ? -40 : 40, scale: 0.98 }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                className={`relative overflow-hidden rounded-[28px] border ${theme.cardBg} shadow-[0_24px_70px_rgba(8,3,28,0.42)]`}
+                className={`relative overflow-hidden rounded-[28px] border ${theme.cardBg} shadow-[0_24px_70px_rgba(8,3,28,0.42)] md:min-h-[470px] flex flex-col justify-between`}
               >
                 {/* Top Accent Bar */}
                 <div aria-hidden="true" className={`relative z-20 h-1.5 w-full bg-gradient-to-r ${theme.topBar}`} />
@@ -262,7 +262,7 @@ export default function LandingNewsHeroSection({
                 </div>
 
                 {/* Split Content: Left News Info, Right Hero Portrait Layered on Top */}
-                <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 items-end gap-6 px-6 pt-5 pb-0 sm:px-10 sm:pt-6">
+                <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-12 items-end gap-6 px-6 pt-5 pb-0 sm:px-10 sm:pt-6">
                   <div className="md:col-span-7 space-y-4 pb-6 sm:pb-8 self-center">
                     {currentNews.agency && (
                       <div className="inline-flex items-center gap-2 rounded-full bg-white/75 border border-white px-3 py-1 text-xs sm:text-sm font-bold text-slate-700 shadow-sm">
@@ -300,11 +300,11 @@ export default function LandingNewsHeroSection({
                   </div>
 
                   {/* Hero Portrait Layered on Top of Background */}
-                  <div className="md:col-span-5 flex items-end justify-center relative min-h-[260px] sm:min-h-[320px]">
+                  <div className="md:col-span-5 flex items-end justify-center relative min-h-[280px] sm:min-h-[350px]">
                     <TransparentPortraitImg
                       src={portraitSrc}
                       alt={currentNews.title || theme.title}
-                      className="relative z-10 h-72 sm:h-80 lg:h-[340px] w-auto object-contain object-bottom drop-shadow-[0_14px_24px_rgba(15,23,42,0.22)] select-none pointer-events-none"
+                      className="relative z-10 h-72 sm:h-80 lg:h-[360px] w-auto object-contain object-bottom drop-shadow-[0_14px_24px_rgba(15,23,42,0.22)] select-none pointer-events-none"
                     />
                   </div>
                 </div>

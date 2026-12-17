@@ -321,7 +321,7 @@ export default function AgencyNewsHeroCarousel() {
         {/* White Split Hero Carousel Card (Scroll-Driven Scale & Y) */}
         <motion.div
           style={{ scale: cardScale, y: cardY }}
-          className="relative overflow-hidden rounded-[28px] border border-slate-200/90 bg-white text-slate-900 shadow-[0_28px_80px_rgba(8,3,28,0.48)] will-change-transform"
+          className="relative overflow-hidden rounded-[28px] border border-slate-200/90 bg-white text-slate-900 shadow-[0_28px_80px_rgba(8,3,28,0.48)] will-change-transform md:min-h-[470px] flex flex-col justify-between"
         >
           {/* Subtle Top Accent Bar */}
           <div
