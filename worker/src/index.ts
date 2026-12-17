@@ -3971,7 +3971,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const { results: cardRows } = await env.DB.prepare(
                 `SELECT c.*, n.title AS news_title, n.content AS news_content, n.category AS news_category,
                         n.agency AS news_agency, n.external_link AS news_external_link, n.metadata AS news_metadata,
-                        n.published_date AS news_published_date, n.created_at AS news_created_at
+                        n.application_start AS news_application_start, n.created_at AS news_created_at
                  FROM landing_hero_cards c
                  LEFT JOIN news n ON c.news_id = n.id
                  ORDER BY c.is_pinned DESC, c.sort_order ASC, datetime(c.created_at) DESC`
@@ -4002,7 +4002,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                         external_link: r.news_external_link || "",
                         image_url: meta?.image_url || "",
                         metadata: meta,
-                        published_date: r.news_published_date || r.news_created_at || r.created_at,
+                        published_date: r.news_created_at || r.news_application_start || r.created_at,
                         created_at: r.news_created_at || r.created_at,
                     } : null,
                 };
@@ -4025,7 +4025,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             await ensureLandingHeroCardsTable(env.DB);
             const { results: cardRows } = await env.DB.prepare(
                 `SELECT c.*, n.title AS news_title, n.category AS news_category, n.agency AS news_agency,
-                        n.metadata AS news_metadata, n.published_date AS news_published_date, n.created_at AS news_created_at
+                        n.metadata AS news_metadata, n.application_start AS news_application_start, n.created_at AS news_created_at
                  FROM landing_hero_cards c
                  LEFT JOIN news n ON c.news_id = n.id
                  ORDER BY c.is_pinned DESC, c.sort_order ASC, datetime(c.created_at) DESC`
@@ -4052,7 +4052,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     news_category: r.news_category || "",
                     news_agency: r.news_agency || "",
                     news_image_url: meta?.image_url || "",
-                    news_date: r.news_published_date || r.news_created_at || "",
+                    news_date: r.news_created_at || r.news_application_start || "",
                 };
             });
             return json({ success: true, data: list });
