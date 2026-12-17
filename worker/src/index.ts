@@ -3943,6 +3943,166 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             return json({ success: true, message: "Deleted" });
         }
 
+        // /api/public/landing-hero-cards
+        if (url.pathname === "/api/public/landing-hero-cards" && request.method === "GET") {
+            await ensureLandingHeroCardsTable(env.DB);
+            await ensureHeroPortraitsTable(env.DB);
+            const { results: cardRows } = await env.DB.prepare(
+                `SELECT c.*, n.title AS news_title, n.content AS news_content, n.category AS news_category,
+                        n.agency AS news_agency, n.external_link AS news_external_link, n.metadata AS news_metadata,
+                        n.published_date AS news_published_date, n.created_at AS news_created_at
+                 FROM landing_hero_cards c
+                 LEFT JOIN news n ON c.news_id = n.id
+                 ORDER BY c.is_pinned DESC, c.sort_order ASC, datetime(c.created_at) DESC`
+            ).all();
+
+            const formatCard = (r: any) => {
+                let meta: any = {};
+                if (typeof r.news_metadata === "string") {
+                    try { meta = JSON.parse(r.news_metadata); } catch {}
+                } else if (r.news_metadata && typeof r.news_metadata === "object") {
+                    meta = r.news_metadata;
+                }
+                return {
+                    id: r.id,
+                    section: r.section,
+                    news_id: r.news_id,
+                    portrait_url: r.portrait_url || "",
+                    is_pinned: Number(r.is_pinned) === 1,
+                    sort_order: Number(r.sort_order) || 0,
+                    created_at: r.created_at,
+                    news: r.news_title ? {
+                        id: r.news_id,
+                        title: r.news_title,
+                        content: r.news_content || "",
+                        category: r.news_category || "",
+                        agency: r.news_agency || "",
+                        external_link: r.news_external_link || "",
+                        image_url: meta?.image_url || "",
+                        metadata: meta,
+                        published_date: r.news_published_date || r.news_created_at || r.created_at,
+                        created_at: r.news_created_at || r.created_at,
+                    } : null,
+                };
+            };
+
+            const cards = (cardRows || []).map(formatCard).filter((c: any) => c.news !== null);
+            return json({
+                success: true,
+                data: {
+                    general: cards.filter((c: any) => c.section === "general"),
+                    scholarship: cards.filter((c: any) => c.section === "scholarship"),
+                },
+            });
+        }
+
+        // /api/admin/landing-hero-cards
+        if (url.pathname === "/api/admin/landing-hero-cards" && request.method === "GET") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureLandingHeroCardsTable(env.DB);
+            const { results: cardRows } = await env.DB.prepare(
+                `SELECT c.*, n.title AS news_title, n.category AS news_category, n.agency AS news_agency,
+                        n.metadata AS news_metadata, n.published_date AS news_published_date, n.created_at AS news_created_at
+                 FROM landing_hero_cards c
+                 LEFT JOIN news n ON c.news_id = n.id
+                 ORDER BY c.is_pinned DESC, c.sort_order ASC, datetime(c.created_at) DESC`
+            ).all();
+
+            const list = (cardRows || []).map((r: any) => {
+                let meta: any = {};
+                if (typeof r.news_metadata === "string") {
+                    try { meta = JSON.parse(r.news_metadata); } catch {}
+                } else if (r.news_metadata && typeof r.news_metadata === "object") {
+                    meta = r.news_metadata;
+                }
+                return {
+                    id: r.id,
+                    section: r.section,
+                    news_id: r.news_id,
+                    portrait_url: r.portrait_url || "",
+                    is_pinned: Number(r.is_pinned) === 1 ? 1 : 0,
+                    sort_order: Number(r.sort_order) || 0,
+                    created_at: r.created_at,
+                    updated_at: r.updated_at,
+                    news_title: r.news_title || "",
+                    news_category: r.news_category || "",
+                    news_agency: r.news_agency || "",
+                    news_image_url: meta?.image_url || "",
+                    news_date: r.news_published_date || r.news_created_at || "",
+                };
+            });
+            return json({ success: true, data: list });
+        }
+
+        if (url.pathname === "/api/admin/landing-hero-cards" && request.method === "POST") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureLandingHeroCardsTable(env.DB);
+            const body = await readJson(request);
+            const section = body?.section === "scholarship" ? "scholarship" : "general";
+            const news_id = String(body?.news_id || "").trim();
+            const portrait_url = String(body?.portrait_url || "").trim();
+            const is_pinned = body?.is_pinned ? 1 : 0;
+            const sort_order = parseInt(String(body?.sort_order ?? "0"), 10) || 0;
+
+            if (!news_id) {
+                return json({ success: false, message: "news_id is required" }, { status: 400 });
+            }
+
+            const id = `lhc_${crypto.randomUUID().slice(0, 12)}`;
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+                `INSERT INTO landing_hero_cards (id, section, news_id, portrait_url, is_pinned, sort_order, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            ).bind(id, section, news_id, portrait_url, is_pinned, sort_order, now, now).run();
+
+            return json({
+                success: true,
+                data: { id, section, news_id, portrait_url, is_pinned, sort_order, created_at: now, updated_at: now },
+            }, { status: 201 });
+        }
+
+        const landingHeroCardMatch = url.pathname.match(/^\/api\/admin\/landing-hero-cards\/([^/]+)$/);
+        if (landingHeroCardMatch && request.method === "PUT") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureLandingHeroCardsTable(env.DB);
+            const id = landingHeroCardMatch[1];
+            const existing = await env.DB.prepare("SELECT * FROM landing_hero_cards WHERE id = ?").bind(id).first<any>();
+            if (!existing) {
+                return json({ success: false, message: "Not found" }, { status: 404 });
+            }
+
+            const body = await readJson(request);
+            const section = body?.section !== undefined
+                ? (body.section === "scholarship" ? "scholarship" : "general")
+                : existing.section;
+            const news_id = body?.news_id !== undefined ? String(body.news_id).trim() : existing.news_id;
+            const portrait_url = body?.portrait_url !== undefined ? String(body.portrait_url).trim() : (existing.portrait_url || "");
+            const is_pinned = body?.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : (Number(existing.is_pinned) ? 1 : 0);
+            const sort_order = body?.sort_order !== undefined ? (parseInt(String(body.sort_order), 10) || 0) : (Number(existing.sort_order) || 0);
+            const now = new Date().toISOString();
+
+            await env.DB.prepare(
+                `UPDATE landing_hero_cards SET section = ?, news_id = ?, portrait_url = ?, is_pinned = ?, sort_order = ?, updated_at = ? WHERE id = ?`
+            ).bind(section, news_id, portrait_url, is_pinned, sort_order, now, id).run();
+
+            return json({
+                success: true,
+                data: { id, section, news_id, portrait_url, is_pinned, sort_order, updated_at: now },
+            });
+        }
+
+        if (landingHeroCardMatch && request.method === "DELETE") {
+            const auth = await requireAdmin(request, env);
+            if ("error" in auth) return auth.error;
+            await ensureLandingHeroCardsTable(env.DB);
+            const id = landingHeroCardMatch[1];
+            await env.DB.prepare("DELETE FROM landing_hero_cards WHERE id = ?").bind(id).run();
+            return json({ success: true, message: "Deleted" });
+        }
+
         // /api/news/popular-keywords
         if (url.pathname === "/api/news/popular-keywords" && request.method === "GET") {
             return json({ success: true, data: [] });
@@ -5798,6 +5958,24 @@ function parseThaiDeadline(dateStr: string) {
     d.setFullYear(year, monthIndex, day);
     d.setHours(23, 59, 59, 999);
     return d;
+}
+
+let landingHeroCardsTableReady = false;
+async function ensureLandingHeroCardsTable(db: D1Database) {
+    if (landingHeroCardsTableReady) return;
+    await db.prepare(
+        `CREATE TABLE IF NOT EXISTS landing_hero_cards (
+            id TEXT PRIMARY KEY,
+            section TEXT NOT NULL,
+            news_id TEXT NOT NULL,
+            portrait_url TEXT,
+            is_pinned INTEGER DEFAULT 0,
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT,
+            updated_at TEXT
+        )`
+    ).run();
+    landingHeroCardsTableReady = true;
 }
 
 let heroPortraitsTableReady = false;

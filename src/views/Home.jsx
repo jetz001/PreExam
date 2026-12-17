@@ -20,6 +20,8 @@ import HomeNavbar from '../components/HomeNavbar';
 import BrandLogo from '../components/common/BrandLogo';
 import PreExamBgCanvas from '../components/common/PreExamBgCanvas';
 import AgencyNewsHeroCarousel from '../components/home/AgencyNewsHeroCarousel';
+import LandingNewsHeroSection from '../components/home/LandingNewsHeroSection';
+import newsService from '../services/newsService';
 import ShopHeroSection from '../components/home/ShopHeroSection';
 import SubjectSpotlightSection from '../components/home/SubjectSpotlightSection';
 import ArenaArcadeSection from '../components/home/ArenaArcadeSection';
@@ -78,12 +80,46 @@ const Home = () => {
   const [soloHover, setSoloHover] = useState(false);
   const [groupHover, setGroupHover] = useState(false);
   const [arcadeHover, setArcadeHover] = useState(false);
+  const [landingHeroCards, setLandingHeroCards] = useState({ general: [], scholarship: [] });
+  const [fallbackNonJobNews, setFallbackNonJobNews] = useState([]);
   const activeHoverMode = soloHover ? 'solo' : groupHover ? 'group' : arcadeHover ? 'arcade' : 'idle';
 
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 60);
     return () => clearTimeout(t);
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      publicService.getLandingHeroCards().catch(() => null),
+      newsService.getNews('!งานราชการ').catch(() => null),
+    ]).then(([heroRes, newsRes]) => {
+      if (!mounted) return;
+      if (heroRes?.success && heroRes?.data) {
+        setLandingHeroCards({
+          general: Array.isArray(heroRes.data.general) ? heroRes.data.general : [],
+          scholarship: Array.isArray(heroRes.data.scholarship) ? heroRes.data.scholarship : [],
+        });
+      }
+      if (newsRes?.success && Array.isArray(newsRes.data)) {
+        setFallbackNonJobNews(newsRes.data);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const isScholarshipFallback = (item) => {
+    if (!item) return false;
+    if (item.category === 'ทุนการศึกษา') return true;
+    return /ทุนการศึกษา|ทุนรัฐบาล|ทุน\s*UCAS|scholarship|scholar2\.ocsc\.go\.th/i.test(
+      `${item.title || ''} ${item.content || ''} ${item.external_link || ''}`
+    );
+  };
+  const generalFallbackNews = fallbackNonJobNews.filter((item) => !isScholarshipFallback(item));
+  const scholarshipFallbackNews = fallbackNonJobNews.filter(isScholarshipFallback);
 
   return (
     <>
@@ -644,6 +680,18 @@ const Home = () => {
 
         {/* Section 1: Agency News Hero Carousel */}
         <AgencyNewsHeroCarousel />
+
+        {/* Section 1.5: General News & Scholarship Stacked Hero Cards */}
+        <LandingNewsHeroSection
+          section="general"
+          cards={landingHeroCards.general}
+          fallbackNews={generalFallbackNews}
+        />
+        <LandingNewsHeroSection
+          section="scholarship"
+          cards={landingHeroCards.scholarship}
+          fallbackNews={scholarshipFallbackNews}
+        />
 
         {/* Section 2: Official Shop Hero Showcase */}
         <ShopHeroSection />

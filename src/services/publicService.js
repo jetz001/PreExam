@@ -10,6 +10,10 @@ const publicService = {
         const response = await api.get('/news/landing');
         return response.data;
     },
+    getLandingHeroCards: async () => {
+        const response = await api.get('/public/landing-hero-cards');
+        return response.data;
+    },
     async getSystemSettings() {
         const response = await api.get('/public/settings');
         return response.data;

@@ -326,6 +326,22 @@ const adminApi = {
         const response = await api.post('/admin/hero-portraits/prompt', payload);
         return response.data;
     },
+    getLandingHeroCards: async () => {
+        const response = await api.get('/admin/landing-hero-cards');
+        return response.data.data || [];
+    },
+    createLandingHeroCard: async (payload) => {
+        const response = await api.post('/admin/landing-hero-cards', payload);
+        return response.data;
+    },
+    updateLandingHeroCard: async (id, payload) => {
+        const response = await api.put(`/admin/landing-hero-cards/${id}`, payload);
+        return response.data;
+    },
+    deleteLandingHeroCard: async (id) => {
+        const response = await api.delete(`/admin/landing-hero-cards/${id}`);
+        return response.data;
+    },
 
     // Inbox & Reports
     // Inbox & Reports
