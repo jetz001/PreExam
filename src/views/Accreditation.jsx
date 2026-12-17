@@ -148,8 +148,18 @@ export default function Accreditation() {
     setLoadingJobs(true);
 
     try {
-      const detailRes = await publicService.getAccreditationDetail(item.id);
-      const detail = detailRes?.success ? detailRes.data : item;
+      let detail = item;
+      if (item.cert) {
+        const detailRes = await publicService.getAccreditationDetail(item.id);
+        const fetched = detailRes?.success ? detailRes.data : null;
+        if (
+          fetched &&
+          (!fetched.university || fetched.university === item.university) &&
+          (!fetched.branch || fetched.branch === item.branch)
+        ) {
+          detail = fetched;
+        }
+      }
       setDetailData(detail);
       setLoadingDetail(false);
 
