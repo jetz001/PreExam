@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileCheck2,
   GraduationCap,
+  Landmark,
   Search,
   Sparkles,
   Users,
@@ -35,6 +36,43 @@ const DEFAULT_LEVELS = [
   { id: 10, level: 'ป.เอก' },
 ];
 
+const getPositionTypeBadge = (job) => {
+  const raw = String(job?.position_type || '').trim();
+  const catId = Number(job?.job_category_id) || 0;
+  if (catId === 1 || raw === 'ข้าราชการพลเรือน') {
+    return {
+      key: 'civil',
+      label: raw || 'ข้าราชการพลเรือน',
+      className: 'bg-[#ffcc00] text-[#1a0533]',
+      Icon: Landmark,
+    };
+  }
+  if (catId === 2 || raw === 'พนักงานราชการ') {
+    return {
+      key: 'employee',
+      label: raw || 'พนักงานราชการ',
+      className: 'bg-sky-500 text-white',
+      Icon: Briefcase,
+    };
+  }
+  return {
+    key: 'other',
+    label: raw || 'อื่นๆ',
+    className: 'bg-fuchsia-500/90 text-white',
+    Icon: Users,
+  };
+};
+
+const getMatchTypeBadge = (matchType) => {
+  if (matchType === 'exact') {
+    return { label: 'ตรงสาขา/ทาง', className: 'bg-emerald-500 text-white' };
+  }
+  if (matchType === 'all_majors') {
+    return { label: 'รับทุกสาขา', className: 'bg-teal-400 text-slate-950' };
+  }
+  return { label: 'เช็กประกาศแนบ (ตรงระดับวุฒิ)', className: 'bg-amber-400 text-slate-900' };
+};
+
 export default function Accreditation() {
   const [levels, setLevels] = useState(DEFAULT_LEVELS);
   const [level, setLevel] = useState(8);
@@ -54,6 +92,7 @@ export default function Accreditation() {
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   const [matchedJobs, setMatchedJobs] = useState([]);
+  const [jobTypeFilter, setJobTypeFilter] = useState('all');
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [savingQual, setSavingQual] = useState(false);
   const [savedQualId, setSavedQualId] = useState(null);
@@ -145,6 +184,7 @@ export default function Accreditation() {
     setSelectedItem(item);
     setDetailData(null);
     setMatchedJobs([]);
+    setJobTypeFilter('all');
     setLoadingDetail(true);
     setLoadingJobs(true);
 
@@ -534,13 +574,49 @@ export default function Accreditation() {
                   </div>
 
                   {/* Matched Jobs from PreExam D1 */}
+                  {(() => {
+                    const typeCounts = { all: matchedJobs.length, civil: 0, employee: 0, other: 0 };
+                    matchedJobs.forEach((j) => {
+                      const b = getPositionTypeBadge(j);
+                      typeCounts[b.key] = (typeCounts[b.key] || 0) + 1;
+                    });
+                    const filteredJobs =
+                      jobTypeFilter === 'all'
+                        ? matchedJobs
+                        : matchedJobs.filter((j) => getPositionTypeBadge(j).key === jobTypeFilter);
+
+                    return (
                   <div className="rounded-3xl border border-white/20 bg-white/10 backdrop-blur-xl p-5 sm:p-6 text-white space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-base sm:text-lg font-black flex items-center gap-2">
                         <Briefcase size={18} className="text-amber-300" />
-                        <span>งานราชการที่เปิดรับตรงวุฒินี้ ({matchedJobs.length})</span>
+                        <span>งานราชการที่เปิดรับตรงวุฒินี้ ({filteredJobs.length})</span>
                       </h3>
                     </div>
+
+                    {matchedJobs.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { key: 'all', label: 'ทั้งหมด' },
+                          { key: 'civil', label: 'ข้าราชการพลเรือน' },
+                          { key: 'employee', label: 'พนักงานราชการ' },
+                          { key: 'other', label: 'อื่นๆ' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setJobTypeFilter(tab.key)}
+                            className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer border ${
+                              jobTypeFilter === tab.key
+                                ? 'bg-white text-slate-900 border-white shadow'
+                                : 'bg-white/10 text-white/85 border-white/15 hover:bg-white/20'
+                            }`}
+                          >
+                            {tab.label} ({typeCounts[tab.key] || 0})
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed">
                       <AlertTriangle size={15} className="text-amber-300 shrink-0 mt-0.5" />
@@ -551,16 +627,26 @@ export default function Accreditation() {
 
                     {loadingJobs ? (
                       <div className="text-xs text-white/75 py-4">กำลังจับคู่ตำแหน่งงานราชการในระบบ...</div>
-                    ) : matchedJobs.length === 0 ? (
+                    ) : filteredJobs.length === 0 ? (
                       <div className="rounded-2xl border border-white/15 bg-white/5 p-6 text-center text-xs sm:text-sm text-white/80">
-                        ยังไม่พบตำแหน่งที่ระบุตรงสาขานี้ในช่วงเวลานี้ — ลองดูประกาศทั้งหมดใน{' '}
-                        <Link to="/news" className="text-amber-300 underline font-bold">
-                          หน้าข่าวรับสมัครราชการ
-                        </Link>
+                        {matchedJobs.length > 0
+                          ? 'ไม่พบตำแหน่งในประเภทที่เลือก — ลองกดเลือก "ทั้งหมด" ด้านบน'
+                          : (
+                            <>
+                              ยังไม่พบตำแหน่งที่ระบุตรงสาขานี้ในช่วงเวลานี้ — ลองดูประกาศทั้งหมดใน{' '}
+                              <Link to="/news" className="text-amber-300 underline font-bold">
+                                หน้าข่าวรับสมัครราชการ
+                              </Link>
+                            </>
+                          )}
                       </div>
                     ) : (
-                      <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-                        {matchedJobs.map((job) => (
+                      <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                        {filteredJobs.map((job) => {
+                          const posBadge = getPositionTypeBadge(job);
+                          const PosIcon = posBadge.Icon;
+                          const matchBadge = getMatchTypeBadge(job.match_type);
+                          return (
                           <Link
                             key={job.id}
                             to={`/news/${job.id}`}
@@ -569,13 +655,15 @@ export default function Accreditation() {
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                                    job.match_type === 'exact'
-                                      ? 'bg-emerald-500 text-white'
-                                      : 'bg-amber-400 text-slate-900'
-                                  }`}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${posBadge.className}`}
                                 >
-                                  {job.match_type === 'exact' ? 'ตรงสาขา/ทาง' : 'ตรงระดับวุฒิ (เช็กประกาศ)'}
+                                  <PosIcon size={11} />
+                                  {posBadge.label}
+                                </span>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${matchBadge.className}`}
+                                >
+                                  {matchBadge.label}
                                 </span>
                                 {job.requires_license && (
                                   <span
@@ -603,21 +691,28 @@ export default function Accreditation() {
                               {job.application_end && <span>• ปิดรับ {job.application_end}</span>}
                             </div>
 
-                            {job.accepted_majors && (
+                            {job.accepted_majors ? (
                               <div className="text-[11px] text-emerald-200 mt-1.5 line-clamp-1">
                                 วุฒิที่ระบุ: {job.accepted_majors}
                               </div>
-                            )}
+                            ) : job.education_requirement ? (
+                              <div className="text-[11px] text-amber-200/90 mt-1.5 line-clamp-1">
+                                คุณสมบัติวุฒิ: {job.education_requirement}
+                              </div>
+                            ) : null}
                             {job.requires_license && job.license_name && (
                               <div className="text-[11px] text-rose-200 mt-1 line-clamp-1">
                                 ต้องมีใบประกอบวิชาชีพ: {job.license_name}
                               </div>
                             )}
                           </Link>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
+                    );
+                  })()}
                 </>
               )}
             </div>

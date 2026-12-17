@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileCheck2,
   GraduationCap,
+  Landmark,
   Search,
   Trash2,
   Users,
@@ -18,10 +19,48 @@ import {
 import toast from 'react-hot-toast';
 import userService from '../../services/userService';
 
+const getPositionTypeBadge = (job) => {
+  const raw = String(job?.position_type || '').trim();
+  const catId = Number(job?.job_category_id) || 0;
+  if (catId === 1 || raw === 'ข้าราชการพลเรือน') {
+    return {
+      key: 'civil',
+      label: raw || 'ข้าราชการพลเรือน',
+      className: 'bg-[#ffcc00] text-[#1a0533]',
+      Icon: Landmark,
+    };
+  }
+  if (catId === 2 || raw === 'พนักงานราชการ') {
+    return {
+      key: 'employee',
+      label: raw || 'พนักงานราชการ',
+      className: 'bg-sky-500 text-white',
+      Icon: Briefcase,
+    };
+  }
+  return {
+    key: 'other',
+    label: raw || 'อื่นๆ',
+    className: 'bg-fuchsia-500/90 text-white',
+    Icon: Users,
+  };
+};
+
+const getMatchTypeBadge = (matchType) => {
+  if (matchType === 'exact') {
+    return { label: 'ตรงสาขา/ทาง', className: 'bg-emerald-500 text-white' };
+  }
+  if (matchType === 'all_majors') {
+    return { label: 'รับทุกสาขา', className: 'bg-teal-400 text-slate-950' };
+  }
+  return { label: 'เช็กประกาศแนบ (ตรงระดับวุฒิ)', className: 'bg-amber-400 text-slate-900' };
+};
+
 export default function ProfileEligibleJobs() {
   const [loading, setLoading] = useState(true);
   const [qualification, setQualification] = useState(null);
   const [jobs, setJobs] = useState([]);
+  const [jobTypeFilter, setJobTypeFilter] = useState('all');
   const [hasLicense, setHasLicense] = useState(false);
   const [licenseType, setLicenseType] = useState('');
 
@@ -249,12 +288,48 @@ export default function ProfileEligibleJobs() {
           </div>
 
           {/* Matching Jobs List */}
+          {(() => {
+            const typeCounts = { all: jobs.length, civil: 0, employee: 0, other: 0 };
+            jobs.forEach((j) => {
+              const b = getPositionTypeBadge(j);
+              typeCounts[b.key] = (typeCounts[b.key] || 0) + 1;
+            });
+            const filteredJobs =
+              jobTypeFilter === 'all'
+                ? jobs
+                : jobs.filter((j) => getPositionTypeBadge(j).key === jobTypeFilter);
+
+            return (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-lg font-black text-white flex items-center gap-2">
                 <Briefcase size={18} className="text-amber-300" />
-                <span>ตำแหน่งงานราชการที่เปิดรับ ({jobs.length} ตำแหน่ง)</span>
+                <span>ตำแหน่งงานราชการที่เปิดรับ ({filteredJobs.length} ตำแหน่ง)</span>
               </h3>
+
+              {jobs.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { key: 'all', label: 'ทั้งหมด' },
+                    { key: 'civil', label: 'ข้าราชการพลเรือน' },
+                    { key: 'employee', label: 'พนักงานราชการ' },
+                    { key: 'other', label: 'อื่นๆ' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setJobTypeFilter(tab.key)}
+                      className={`px-3 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer border ${
+                        jobTypeFilter === tab.key
+                          ? 'bg-white text-slate-900 border-white shadow'
+                          : 'bg-white/10 text-white/85 border-white/15 hover:bg-white/20'
+                      }`}
+                    >
+                      {tab.label} ({typeCounts[tab.key] || 0})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/35 bg-amber-400/15 px-4 py-3 text-xs sm:text-sm text-amber-100 leading-relaxed">
@@ -264,13 +339,19 @@ export default function ProfileEligibleJobs() {
               </span>
             </div>
 
-            {jobs.length === 0 ? (
+            {filteredJobs.length === 0 ? (
               <div className="rounded-2xl border border-white/15 bg-white/10 p-8 text-center text-sm text-white/80">
-                ยังไม่พบตำแหน่งที่เปิดรับตรงวุฒิในขณะนี้ — เมื่อมีประกาศใหม่เข้ามา ระบบจะแจ้งเตือนคุณอัตโนมัติครับ
+                {jobs.length > 0
+                  ? 'ไม่พบตำแหน่งในประเภทที่เลือก — ลองกดเลือก "ทั้งหมด" ด้านบน'
+                  : 'ยังไม่พบตำแหน่งที่เปิดรับตรงวุฒิในขณะนี้ — เมื่อมีประกาศใหม่เข้ามา ระบบจะแจ้งเตือนคุณอัตโนมัติครับ'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {jobs.map((job) => (
+                {filteredJobs.map((job) => {
+                  const posBadge = getPositionTypeBadge(job);
+                  const PosIcon = posBadge.Icon;
+                  const matchBadge = getMatchTypeBadge(job.match_type);
+                  return (
                   <Link
                     key={job.id}
                     to={`/news/${job.id}`}
@@ -279,13 +360,15 @@ export default function ProfileEligibleJobs() {
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                            job.match_type === 'exact'
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-amber-400 text-slate-900'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${posBadge.className}`}
                         >
-                          {job.match_type === 'exact' ? 'ตรงสาขา/ทาง' : 'ตรงระดับวุฒิ (เช็กประกาศ)'}
+                          <PosIcon size={11} />
+                          {posBadge.label}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${matchBadge.className}`}
+                        >
+                          {matchBadge.label}
                         </span>
                         {job.requires_license && (
                           <span
@@ -312,21 +395,28 @@ export default function ProfileEligibleJobs() {
                       <span>{job.agency}</span>
                       {job.application_end && <span>• ปิดรับ {job.application_end}</span>}
                     </div>
-                    {job.accepted_majors && (
+                    {job.accepted_majors ? (
                       <div className="text-[11px] text-emerald-200 mt-2 line-clamp-1">
                         วุฒิที่ระบุ: {job.accepted_majors}
                       </div>
-                    )}
+                    ) : job.education_requirement ? (
+                      <div className="text-[11px] text-amber-200/90 mt-2 line-clamp-1">
+                        คุณสมบัติวุฒิ: {job.education_requirement}
+                      </div>
+                    ) : null}
                     {job.requires_license && job.license_name && (
                       <div className="text-[11px] text-rose-200 mt-1 line-clamp-1">
                         ต้องมีใบประกอบวิชาชีพ: {job.license_name}
                       </div>
                     )}
                   </Link>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
+            );
+          })()}
         </>
       )}
     </div>

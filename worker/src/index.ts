@@ -4094,6 +4094,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
 
         // /api/public/accreditation/match-jobs
         if (url.pathname === "/api/public/accreditation/match-jobs" && request.method === "GET") {
+            const hasLicenseParam = url.searchParams.get("has_license");
+            const respectLicense = hasLicenseParam === "0" || hasLicenseParam === "false";
             const qual = {
                 level: String(url.searchParams.get("level") || "").trim(),
                 majorField: String(url.searchParams.get("major") || "").trim(),
@@ -4102,9 +4104,10 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     .map((s) => s.trim())
                     .filter(Boolean),
                 branch: String(url.searchParams.get("branch") || "").trim(),
+                has_license: !respectLicense,
             };
-            const matched = await findMatchingJobsForQualification(env.DB, qual, true);
-            return json({ success: true, data: matched.slice(0, 30) });
+            const matched = await findMatchingJobsForQualification(env.DB, qual, respectLicense);
+            return json({ success: true, data: matched.slice(0, 50) });
         }
 
         // /api/admin/landing-hero-cards
@@ -6075,14 +6078,38 @@ function detectProfessionalLicense(item: any, eduReq: string) {
     return { requires_license: 0, license_name: "" };
 }
 
+function resolveOcscPositionType(item: any): { position_type: string; job_category_id: number } {
+    const catId = Number(item?.jobCategoryId) || 0;
+    if (catId === 1) {
+        return { position_type: "ข้าราชการพลเรือน", job_category_id: 1 };
+    }
+    if (catId === 2) {
+        return { position_type: "พนักงานราชการ", job_category_id: 2 };
+    }
+    const other = String(item?.jobCategoryOther || "").trim();
+    return { position_type: other || "อื่นๆ", job_category_id: catId || 99 };
+}
+
+function inferEducationLevelsFromText(text: string): string[] {
+    const t = String(text || "");
+    const found: string[] = [];
+    if (/ปริญญาเอก|ป\.เอก/i.test(t)) found.push("ป.เอก");
+    if (/ปริญญาโท|ป\.โท/i.test(t)) found.push("ป.โท");
+    if (/ปริญญาตรี|ป\.ตรี/i.test(t)) found.push("ป.ตรี");
+    if (/อนุปริญญา/i.test(t)) found.push("อนุปริญญา");
+    if (/ประกาศนียบัตรวิชาชีพชั้นสูง|ปวส\./i.test(t)) found.push("ปวส.");
+    if (/ประกาศนียบัตรวิชาชีพเทคนิค|ปวท\./i.test(t)) found.push("ปวท.");
+    if (/ประกาศนียบัตรวิชาชีพ(?!ชั้นสูง|เทคนิค)|ปวช\./i.test(t)) found.push("ปวช.");
+    return found;
+}
+
 function extractJobEducation(item: any) {
     const levelIds = Array.isArray(item?.educationLevelIds)
         ? item.educationLevelIds.map((id: any) => Number(id)).filter((id: number) => !Number.isNaN(id))
         : [];
-    const levelNames = levelIds
+    let levelNames = levelIds
         .map((id: number) => OCSC_EDU_LEVEL_MAP[id])
         .filter(Boolean);
-    const education_levels = levelNames.join(", ");
 
     const rawTexts = [
         item?.civilJobEducation,
@@ -6093,14 +6120,23 @@ function extractJobEducation(item: any) {
         .filter((t) => t && t !== "-");
     const education_requirement = rawTexts.join(" | ");
 
-    // Extract "สาขาวิชา..." and "ทาง..." tags
+    // If OCSC only tagged 99 ("วุฒิอื่น ๆ") or left educationLevelIds empty, infer standard levels from text
+    if (levelNames.length === 0 || (levelNames.length === 1 && levelNames[0] === "วุฒิอื่น ๆ")) {
+        const inferred = inferEducationLevelsFromText(education_requirement);
+        if (inferred.length > 0) {
+            levelNames = Array.from(new Set([...levelNames.filter((x: string) => x !== "วุฒิอื่น ๆ"), ...inferred]));
+        }
+    }
+    const education_levels = levelNames.join(", ");
+
+    // Extract "สาขาวิชา..." and "ทาง..." tags (skip non-track phrases like ทางด้าน/ทางการ/ทางเลือก)
     const majorMatches = new Set<string>();
     const combinedText = `${education_requirement}`;
-    const regex = /(สาขาวิชา[^\s,.;()]+(?:\s+(?!หรือ|และ|ตาม|ใน|ที่|ของ|ระดับ|ไม่|ต้อง|ซึ่ง)[^\s,.;()]+){0,2}|ทาง[^\s,.;()]+)/g;
+    const regex = /(สาขาวิชา[^\s,.;()]+(?:\s+(?!หรือ|และ|ตาม|ใน|ที่|ของ|ระดับ|ไม่|ต้อง|ซึ่ง)[^\s,.;()]+){0,2}|ทาง(?!ด้าน|เลือก|ราชการ|กฎหมาย|ปกครอง|ออนไลน์|อินเทอร์เน็ต)[^\s,.;()]+)/g;
     let m: RegExpExecArray | null;
     while ((m = regex.exec(combinedText)) !== null) {
         const cleaned = m[1].replace(/(หรือ|และ|ฯลฯ)$/g, "").trim();
-        if (cleaned.length >= 4 && cleaned !== "สาขาวิชา" && cleaned !== "ทาง") {
+        if (cleaned.length >= 4 && cleaned !== "สาขาวิชา" && cleaned !== "ทาง" && cleaned !== "สาขาวิชาใดสาขาวิชาหนึ่ง") {
             majorMatches.add(cleaned);
         }
     }
@@ -6125,14 +6161,12 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
 
     try {
         const { results } = await env.DB.prepare(
-            "SELECT external_link, education_levels, requires_license FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
+            "SELECT external_link, education_levels, education_requirement, requires_license, metadata FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
         ).all();
-        const existingLinks = new Set((results || []).map((j: any) => j.external_link).filter(Boolean));
-        const missingEduLinks = new Set(
-            (results || [])
-                .filter((j: any) => j.external_link && (!j.education_levels || j.requires_license === null))
-                .map((j: any) => j.external_link)
-        );
+        const existingMap = new Map<string, any>();
+        for (const j of (results || []) as any[]) {
+            if (j.external_link) existingMap.set(j.external_link, j);
+        }
         const newDocs: any[] = [];
         const updateEduOps: any[] = [];
 
@@ -6146,9 +6180,36 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                 for (const item of jsonResponse) {
                     const externalLink = "https://job.ocsc.go.th/portal/jobs/" + item.id;
                     const edu = extractJobEducation(item);
+                    const posInfo = resolveOcscPositionType(item);
 
-                    if (existingLinks.has(externalLink)) {
-                        if (missingEduLinks.has(externalLink)) {
+                    const existing = existingMap.get(externalLink);
+                    if (existing) {
+                        let existingMeta: any = {};
+                        if (typeof existing.metadata === "string") {
+                            try { existingMeta = JSON.parse(existing.metadata); } catch {}
+                        } else if (existing.metadata && typeof existing.metadata === "object") {
+                            existingMeta = existing.metadata;
+                        }
+                        const needsBackfill =
+                            !existing.education_levels ||
+                            existing.requires_license === null ||
+                            existingMeta.position_type !== posInfo.position_type ||
+                            existingMeta.job_category_id == null ||
+                            (edu.education_requirement && existing.education_requirement !== edu.education_requirement);
+
+                        if (needsBackfill) {
+                            const updatedMeta = {
+                                ...existingMeta,
+                                position_type: posInfo.position_type,
+                                job_category_id: posInfo.job_category_id,
+                                education_level_ids: edu.levelIds,
+                                education_levels: edu.education_levels,
+                                education_requirement: edu.education_requirement,
+                                accepted_majors: edu.accepted_majors,
+                                requires_license: edu.requires_license,
+                                license_name: edu.license_name,
+                                announcement_pdf: item.fileName || existingMeta.announcement_pdf || "",
+                            };
                             updateEduOps.push({
                                 external_link: externalLink,
                                 education_levels: edu.education_levels,
@@ -6156,11 +6217,12 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                                 accepted_majors: edu.accepted_majors,
                                 requires_license: edu.requires_license,
                                 license_name: edu.license_name,
+                                metadata: JSON.stringify(updatedMeta),
                             });
                         }
                         continue;
                     }
-                    existingLinks.add(externalLink);
+                    existingMap.set(externalLink, { external_link: externalLink });
                     jobAdded++;
                     newDocs.push({
                         id: crypto.randomUUID(),
@@ -6182,7 +6244,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                             ministry: item.ministry,
                             department: item.department,
                             organization: item.department,
-                            position_type: item.jobCategoryId === 1 ? 'ข้าราชการพลเรือน' : 'พนักงานราชการ',
+                            position_type: posInfo.position_type,
+                            job_category_id: posInfo.job_category_id,
                             agency_logo: item.seal,
                             location: item.address,
                             vacancy_count: item.positionAmount,
@@ -6213,8 +6276,8 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                 let prAdded = 0;
                 for (const pr of prList) {
                     const externalLink = "https://job.ocsc.go.th/portal/news/" + pr.id;
-                    if (existingLinks.has(externalLink)) continue;
-                    existingLinks.add(externalLink);
+                    if (existingMap.has(externalLink)) continue;
+                    existingMap.set(externalLink, { external_link: externalLink });
 
                     const rawBanner = pr.banner || pr.image1 || pr.image2 || "";
                     const imageUrl = normalizeOcscImageUrl(rawBanner);
@@ -6263,10 +6326,10 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
         }
 
         if (updateEduOps.length > 0) {
-            addLog(`[System] Backfilling education columns for ${updateEduOps.length} existing jobs...`);
+            addLog(`[System] Backfilling education & position_type for ${updateEduOps.length} existing jobs...`);
             const updateStmt = env.DB.prepare(`
                 UPDATE news
-                SET education_levels = ?, education_requirement = ?, accepted_majors = ?, requires_license = ?, license_name = ?, updated_at = ?
+                SET education_levels = ?, education_requirement = ?, accepted_majors = ?, requires_license = ?, license_name = ?, metadata = ?, updated_at = ?
                 WHERE external_link = ?
             `);
             const nowStr = new Date().toISOString();
@@ -6277,6 +6340,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
                     op.accepted_majors,
                     op.requires_license ? 1 : 0,
                     op.license_name || "",
+                    op.metadata,
                     nowStr,
                     op.external_link
                 )
@@ -6346,6 +6410,19 @@ const GENERIC_QUAL_TOKENS = new Set([
     "นานาชาติ",
 ]);
 
+function normalizeEducationLevel(raw: string): string {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/ปริญญาเอก|ป\.เอก/i.test(s)) return "ป.เอก";
+    if (/ปริญญาโท|ป\.โท/i.test(s)) return "ป.โท";
+    if (/ปริญญาตรี|ป\.ตรี/i.test(s)) return "ป.ตรี";
+    if (/อนุปริญญา/i.test(s)) return "อนุปริญญา";
+    if (/ประกาศนียบัตรวิชาชีพชั้นสูง|ปวส\./i.test(s)) return "ปวส.";
+    if (/ประกาศนียบัตรวิชาชีพเทคนิค|ปวท\./i.test(s)) return "ปวท.";
+    if (/ประกาศนียบัตรวิชาชีพ(?!ชั้นสูง|เทคนิค)|ปวช\./i.test(s)) return "ปวช.";
+    return s;
+}
+
 function buildQualificationKeywords(qual: any): { specific: Set<string>; broadMajor: string } {
     const normalizeKw = (s: string) =>
         String(s || "").replace(/^(สาขาวิชา|ทาง|แขนงวิชา|วิชาเอก)/g, "").trim().toLowerCase();
@@ -6354,15 +6431,18 @@ function buildQualificationKeywords(qual: any): { specific: Set<string>; broadMa
         qual?.branch || "",
         ...(Array.isArray(qual?.tracks) ? qual.tracks : []),
     ];
+    const subPrefixes = ["วิศวกรรม", "วิทยาการ", "เทคโนโลยี", "การจัดการ"];
     for (const raw of rawSpecific) {
         const cleaned = normalizeKw(raw);
         if (cleaned.length >= 3 && !GENERIC_QUAL_TOKENS.has(cleaned)) {
             specific.add(cleaned);
         }
-        if (cleaned.startsWith("วิศวกรรม") && cleaned.length > "วิศวกรรม".length + 2) {
-            const sub = cleaned.slice("วิศวกรรม".length).trim();
-            if (sub.length >= 3 && !GENERIC_QUAL_TOKENS.has(sub)) {
-                specific.add(sub);
+        for (const pref of subPrefixes) {
+            if (cleaned.startsWith(pref) && cleaned.length > pref.length + 2) {
+                const sub = cleaned.slice(pref.length).trim();
+                if (sub.length >= 3 && !GENERIC_QUAL_TOKENS.has(sub)) {
+                    specific.add(sub);
+                }
             }
         }
     }
@@ -6371,6 +6451,56 @@ function buildQualificationKeywords(qual: any): { specific: Set<string>; broadMa
         specific.add(broadMajor);
     }
     return { specific, broadMajor };
+}
+
+// Specialized job titles that almost always require a specific professional degree
+// Used only to filter out obviously incompatible "ตามไฟล์แนบ/ตามประกาศ" jobs
+const SPECIALIZED_TITLE_PATTERNS: Array<{ re: RegExp; allowedKw: RegExp }> = [
+    { re: /นิติกร/i, allowedKw: /นิติ/i },
+    { re: /พยาบาล/i, allowedKw: /พยาบาล/i },
+    { re: /นายแพทย์|แพทย์ปฏิบัติการ|ทันตแพทย์/i, allowedKw: /แพทย์|ทันต|แพทย/i },
+    { re: /เภสัชกร/i, allowedKw: /เภสัช/i },
+    { re: /สัตวแพทย์/i, allowedKw: /สัตว/i },
+    { re: /สถาปนิก/i, allowedKw: /สถาปัตย/i },
+    { re: /นักจิตวิทยา/i, allowedKw: /จิตวิทยา/i },
+    { re: /นักกายภาพบำบัด/i, allowedKw: /กายภาพ/i },
+    { re: /เทคนิคการแพทย์|รังสีการแพทย์/i, allowedKw: /เทคนิคการแพทย์|รังสี/i },
+    { re: /นักบัญชี|นักวิชาการตรวจสอบบัญชี/i, allowedKw: /บัญชี|การเงิน/i },
+    { re: /\(ครู\)|ครูผู้ช่วย|อาจารย์/i, allowedKw: /ครุ|ศึกษา|สอน/i },
+    { re: /วิศวกรโยธา/i, allowedKw: /โยธา/i },
+    { re: /วิศวกรไฟฟ้า/i, allowedKw: /ไฟฟ้า/i },
+    { re: /วิศวกรเครื่องกล/i, allowedKw: /เครื่องกล/i },
+    { re: /วิศวกรสิ่งแวดล้อม/i, allowedKw: /สิ่งแวดล้อม/i },
+    { re: /วิศวกรเคมี/i, allowedKw: /เคมี/i },
+    { re: /วิศวกรเหมืองแร่/i, allowedKw: /เหมือง/i },
+    { re: /วิศวกรอุตสาหการ/i, allowedKw: /อุตสาหการ/i },
+    { re: /วิศวกรการเกษตร/i, allowedKw: /เกษตร/i },
+    { re: /วิศวกรคอมพิวเตอร์/i, allowedKw: /คอมพิวเตอร์/i },
+    { re: /วิศวกรชลประทาน/i, allowedKw: /ชลประทาน|โยธา/i },
+    { re: /วิศวกรสำรวจ/i, allowedKw: /สำรวจ|โยธา/i },
+    { re: /วิศวกรโลหการ/i, allowedKw: /โลหการ|วัสดุ/i },
+    { re: /นักวิชาการคอมพิวเตอร์|นักเทคโนโลยีสารสนเทศ/i, allowedKw: /คอมพิวเตอร์|สารสนเทศ|ซอฟต์แวร์|ไอที|ดิจิทัล|ข้อมูล/i },
+    { re: /นักวิชาการสถิติ/i, allowedKw: /สถิติ|คณิตศาสตร์|ข้อมูล/i },
+];
+
+function isSeeAnnouncementPlaceholder(eduReq: string, acceptedMajors: string): boolean {
+    if (acceptedMajors && acceptedMajors.trim().length > 0) return false;
+    const req = String(eduReq || "").trim();
+    if (!req || req === "-") return true;
+    const hasExplicitMajor = /สาขาวิชา(?!ใดสาขาวิชาหนึ่ง)|ทุกสาขา|ไม่จำกัดสาขา/i.test(req);
+    if (hasExplicitMajor) return false;
+    return /ตาม(ประกาศ|ไฟล์แนบ|เอกสารแนบ|เอกสารที่แนบ|แนบท้าย)|รายละเอียด.*(ประกาศ|แนบ)/i.test(req);
+}
+
+function isIncompatibleSpecializedTitle(title: string, qualText: string): boolean {
+    const t = String(title || "");
+    const q = String(qualText || "");
+    for (const rule of SPECIALIZED_TITLE_PATTERNS) {
+        if (rule.re.test(t) && !rule.allowedKw.test(q)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function evaluateJobMatch(
@@ -6386,9 +6516,17 @@ function evaluateJobMatch(
         meta = row.metadata;
     }
 
-    const level = String(qual?.level || "").trim();
-    const rowLevels = String(row.education_levels || meta?.education_levels || "");
-    const levelMatched = !level || !rowLevels || rowLevels.includes(level);
+    const level = normalizeEducationLevel(String(qual?.level || ""));
+    let rowLevels = String(row.education_levels || meta?.education_levels || "").trim();
+    if (!rowLevels && row.education_requirement) {
+        rowLevels = inferEducationLevelsFromText(row.education_requirement).join(", ");
+    }
+    const rowLevelList = rowLevels
+        .split(",")
+        .map((s) => normalizeEducationLevel(s))
+        .filter(Boolean);
+    const hasRowLevels = rowLevelList.length > 0;
+    const levelMatched = !level || !hasRowLevels || rowLevelList.includes(level);
     if (!levelMatched) return null;
 
     const requiresLicense = Boolean(Number(row.requires_license ?? meta?.requires_license ?? 0));
@@ -6405,7 +6543,9 @@ function evaluateJobMatch(
         }
     }
 
-    const eduReqText = `${row.accepted_majors || ""} ${row.education_requirement || ""}`.toLowerCase();
+    const eduReqRaw = String(row.education_requirement || "");
+    const acceptedMajorsRaw = String(row.accepted_majors || "");
+    const eduReqText = `${acceptedMajorsRaw} ${eduReqRaw}`.toLowerCase();
     const searchHaystack = `${row.title || ""} ${eduReqText}`.toLowerCase();
     let keywordHits = 0;
     const hitTerms: string[] = [];
@@ -6417,7 +6557,7 @@ function evaluateJobMatch(
     }
 
     // Only allow broadMajor (e.g. "วิศวกรรมศาสตร์") to match if the job does NOT restrict a specific "ทาง..."
-    const jobRestrictsTrack = /(?:^|\s)ทาง[^\s,.;()]+/i.test(eduReqText);
+    const jobRestrictsTrack = /(?:^|\s)ทาง(?!ด้าน|เลือก|ราชการ|กฎหมาย|ปกครอง|ออนไลน์|อินเทอร์เน็ต)[^\s,.;()]+/i.test(eduReqText);
     if (
         keywordHits === 0 &&
         !jobRestrictsTrack &&
@@ -6428,25 +6568,55 @@ function evaluateJobMatch(
         hitTerms.push(keywordsObj.broadMajor);
     }
 
-    const isOpenAllMajors = /ทุกสาขา|ไม่จำกัดสาขา/i.test(String(row.education_requirement || ""));
-    if (keywordHits > 0 || (level && rowLevels.includes(level) && isOpenAllMajors)) {
+    const isOpenAllMajors =
+        /ทุกสาขา|ไม่จำกัดสาขา/i.test(eduReqRaw) && !jobRestrictsTrack;
+    const isSeeAttach =
+        hasRowLevels &&
+        Boolean(level) &&
+        rowLevelList.includes(level) &&
+        isSeeAnnouncementPlaceholder(eduReqRaw, acceptedMajorsRaw);
+
+    const qualCombined = `${qual?.branch || ""} ${qual?.majorField || ""} ${(qual?.tracks || []).join(" ")} ${qual?.degree || ""}`;
+    const allowCheckAnnouncement =
+        isSeeAttach && !isIncompatibleSpecializedTitle(row.title || "", qualCombined);
+
+    let matchType: "exact" | "all_majors" | "check_announcement" | null = null;
+    let baseScore = 0;
+    if (keywordHits > 0) {
+        matchType = "exact";
+        baseScore = 100 + keywordHits * 10;
+    } else if (level && hasRowLevels && rowLevelList.includes(level) && isOpenAllMajors) {
+        matchType = "all_majors";
+        baseScore = 50;
+    } else if (allowCheckAnnouncement) {
+        matchType = "check_announcement";
+        baseScore = 10;
+    }
+
+    if (matchType) {
+        const positionType = String(meta?.position_type || row.recruitment_type || "").trim() || "อื่นๆ";
+        const jobCategoryId = Number(meta?.job_category_id) || (
+            positionType === "ข้าราชการพลเรือน" ? 1 : positionType === "พนักงานราชการ" ? 2 : 99
+        );
         return {
             id: row.id,
             title: row.title,
             agency: row.agency || meta?.department || "",
             ministry: meta?.ministry || "",
-            position_type: meta?.position_type || "",
+            position_type: positionType,
+            job_category_id: jobCategoryId,
+            announcement_pdf: meta?.announcement_pdf || "",
             vacancy_count: Number(meta?.vacancy_count) || 0,
             application_start: row.application_start || "",
             application_end: row.application_end || "",
             education_levels: rowLevels,
-            education_requirement: row.education_requirement || "",
-            accepted_majors: row.accepted_majors || "",
+            education_requirement: eduReqRaw,
+            accepted_majors: acceptedMajorsRaw,
             requires_license: requiresLicense,
             license_name: licenseName,
-            match_type: keywordHits > 0 ? "exact" : "level",
+            match_type: matchType,
             hit_terms: hitTerms.slice(0, 4),
-            score: keywordHits * 10 + (Number(meta?.vacancy_count) || 0) * 0.01,
+            score: baseScore + (Number(meta?.vacancy_count) || 0) * 0.01,
         };
     }
     return null;
@@ -6507,11 +6677,11 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
                 }
             }
 
-            // Fallback: if no exact keyword match, check level-matched jobs
+            // Fallback: if no exact keyword match, check explicitly open all-majors jobs (do not spam check_announcement)
             if (matchedForUser.length === 0) {
                 for (const job of newJobs) {
                     const m = evaluateJobMatch(job, qual, keywords, true);
-                    if (m) matchedForUser.push(m);
+                    if (m && m.match_type === "all_majors") matchedForUser.push(m);
                 }
             }
 
@@ -6545,7 +6715,10 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
 
 function parseThaiDeadline(dateStr: string) {
     if (!dateStr) return null;
-    const trimmed = String(dateStr).trim();
+    const thaiDigits = "๐๑๒๓๔๕๖๗๘๙";
+    const trimmed = String(dateStr)
+        .trim()
+        .replace(/[๐-๙]/g, (ch) => String(thaiDigits.indexOf(ch)));
     if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
         const iso = new Date(trimmed);
         if (!Number.isNaN(iso.getTime())) {
@@ -6631,32 +6804,16 @@ async function ensureHeroPortraitsTable(db: D1Database) {
 }
 
 async function cleanupExpiredJobs(env: Env) {
-    // Helper to parse Thai date e.g. "15 มิ.ย. 2569"
-    const parseThaiDate = (dateStr: string) => {
-        if (!dateStr) return null;
-        const parts = dateStr.split(' ');
-        if (parts.length < 3) return null;
-        const day = parseInt(parts[0], 10);
-        const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-        const monthIndex = months.findIndex(m => parts[1].includes(m));
-        if (monthIndex === -1) return null;
-        let year = parseInt(parts[2], 10);
-        if (year > 2500) year -= 543;
-        
-        const d = new Date();
-        d.setFullYear(year, monthIndex, day);
-        d.setHours(23, 59, 59, 999);
-        return d;
-    };
-    
     try {
-        const { results: news } = await env.DB.prepare("SELECT id, category, status, application_end FROM news LIMIT 500").all();
+        const { results: news } = await env.DB.prepare(
+            "SELECT id, category, status, application_end FROM news WHERE category = 'งานราชการ' AND status = 'published' LIMIT 500"
+        ).all();
         const now = new Date();
         let expiredCount = 0;
-        
+
         for (const job of (news || []) as any[]) {
-            if (job.category === "งานราชการ" && job.status !== "expired" && job.application_end) {
-                const endD = parseThaiDate(job.application_end);
+            if (job.application_end) {
+                const endD = parseThaiDeadline(job.application_end);
                 if (endD && endD < now) {
                     await env.DB.prepare("UPDATE news SET status = ?, updated_at = ? WHERE id = ?")
                       .bind("expired", new Date().toISOString(), job.id)
