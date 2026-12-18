@@ -244,6 +244,7 @@ export default function NumberSeriesGame({
 
     // Extra scratch/difference rows (Row 3 and Row 4)
     const [visibleExtraRows, setVisibleExtraRows] = useState(0); // 0, 1 (Row 3), or 2 (Row 3 + Row 4)
+    const [showCalcBar, setShowCalcBar] = useState(true);
     const [row3Inputs, setRow3Inputs] = useState([]);
     const [row3Status, setRow3Status] = useState([]);
     const [row4Inputs, setRow4Inputs] = useState([]);
@@ -1423,38 +1424,63 @@ export default function NumberSeriesGame({
                             );
                         })()}
 
-                        {/* Mobile-Friendly Calculator Quick Bar (hidden when capturing PNG) */}
-                        <div data-no-capture="true" className="rounded-2xl border border-white/15 bg-slate-950/50 p-2.5 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                {['+', '-', '*', '/', '(', ')'].map((op) => (
+                        {/* Mobile-Friendly Calculator Quick Bar (collapsible, hidden when capturing PNG) */}
+                        <div data-no-capture="true" className="space-y-1.5">
+                            {!showCalcBar ? (
+                                <div className="flex justify-end">
                                     <button
-                                        key={op}
                                         type="button"
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={() => handleQuickCalcKey(op)}
-                                        className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 font-black text-base flex items-center justify-center cursor-pointer"
+                                        onClick={() => setShowCalcBar(true)}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-slate-950/60 hover:bg-slate-900 px-3 py-1.5 text-xs font-bold text-white/85 cursor-pointer"
                                     >
-                                        {op === '*' ? '×' : op === '/' ? '÷' : op}
+                                        <Calculator size={14} className="text-emerald-300" />
+                                        <span>เปิดแถบเครื่องคิดเลข (+ - × ÷)</span>
                                     </button>
-                                ))}
-                                <button
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => handleQuickCalcKey('BACK')}
-                                    className="px-2.5 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                    <Delete size={14} />
-                                </button>
-                            </div>
-                            <button
-                                type="button"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => handleQuickCalcKey('OK')}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 px-4 h-9 text-xs sm:text-sm font-black cursor-pointer"
-                            >
-                                <Check size={16} strokeWidth={3} />
-                                <span>คำนวณ / ตกลง</span>
-                            </button>
+                                </div>
+                            ) : (
+                                <div className="rounded-2xl border border-white/15 bg-slate-950/50 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {['+', '-', '*', '/', '(', ')'].map((op) => (
+                                            <button
+                                                key={op}
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => handleQuickCalcKey(op)}
+                                                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 font-black text-base flex items-center justify-center cursor-pointer"
+                                            >
+                                                {op === '*' ? '×' : op === '/' ? '÷' : op}
+                                            </button>
+                                        ))}
+                                        <button
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => handleQuickCalcKey('BACK')}
+                                            className="px-2.5 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <Delete size={14} />
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => handleQuickCalcKey('OK')}
+                                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 px-4 h-9 text-xs sm:text-sm font-black cursor-pointer"
+                                        >
+                                            <Check size={16} strokeWidth={3} />
+                                            <span>คำนวณ / ตกลง</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowCalcBar(false)}
+                                            className="px-2.5 h-9 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-xs font-bold text-white/75 cursor-pointer"
+                                            title="ซ่อนแถบเครื่องคิดเลข"
+                                        >
+                                            ซ่อน
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         {/* D1 Multiple-Choice Quick Answer Buttons */}
