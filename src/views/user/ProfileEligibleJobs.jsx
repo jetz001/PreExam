@@ -12,9 +12,11 @@ import {
   FileCheck2,
   GraduationCap,
   Landmark,
+  Plus,
   Search,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import userService from '../../services/userService';
@@ -56,23 +58,49 @@ const getMatchTypeBadge = (matchType) => {
   return { label: 'เช็กประกาศแนบ (ตรงระดับวุฒิ)', className: 'bg-amber-400 text-slate-900' };
 };
 
+const EDUCATION_LEVEL_OPTIONS = [
+  'ป.ตรี',
+  'ป.โท',
+  'ป.เอก',
+  'ปวส.',
+  'ปวท.',
+  'ปวช.',
+  'อนุปริญญา',
+  'ประกาศนียบัตรบัณฑิต',
+  'ประกาศนียบัตรบัณฑิตชั้นสูง',
+  'ประกาศนียบัตร',
+];
+
 export default function ProfileEligibleJobs() {
   const [loading, setLoading] = useState(true);
-  const [qualification, setQualification] = useState(null);
+  const [qualifications, setQualifications] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [jobTypeFilter, setJobTypeFilter] = useState('all');
   const [hasLicense, setHasLicense] = useState(false);
   const [licenseType, setLicenseType] = useState('');
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [savingManual, setSavingManual] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    level: 'ป.โท',
+    degree: '',
+    branch: '',
+    university: '',
+    majorField: '',
+  });
 
   const loadEligibleJobs = async () => {
     setLoading(true);
     try {
       const res = await userService.getEligibleJobs();
       if (res?.success) {
-        const qual = res.qualification || null;
-        setQualification(qual);
-        setHasLicense(Boolean(res.has_license ?? qual?.has_license));
-        setLicenseType(String(res.license_type ?? qual?.license_type ?? ''));
+        const quals = Array.isArray(res.qualifications)
+          ? res.qualifications
+          : res.qualification
+            ? [res.qualification]
+            : [];
+        setQualifications(quals);
+        setHasLicense(Boolean(res.has_license ?? quals[0]?.has_license));
+        setLicenseType(String(res.license_type ?? quals[0]?.license_type ?? ''));
         setJobs(Array.isArray(res.data) ? res.data : []);
       }
     } catch (err) {
@@ -110,15 +138,58 @@ export default function ProfileEligibleJobs() {
     }
   };
 
-  const handleClearQualification = async () => {
-    if (!window.confirm('ต้องการลบข้อมูลวุฒิที่บันทึกไว้ใช่ไหม?')) return;
+  const handleRemoveQualification = async (qual) => {
+    const label = qual?.degree || qual?.branch || 'วุฒินี้';
+    if (!window.confirm(`ต้องการลบ "${label}" ออกจากรายการวุฒิที่บันทึกไว้ใช่ไหม?`)) return;
+    const targetId = qual?.uid || qual?.id;
     try {
-      await userService.clearQualification();
-      setQualification(null);
-      setJobs([]);
-      toast.success('ลบข้อมูลวุฒิเรียบร้อยแล้ว');
+      await userService.clearQualification(targetId);
+      toast.success('ลบวุฒิเรียบร้อยแล้ว');
+      await loadEligibleJobs();
     } catch {
       toast.error('ลบข้อมูลไม่สำเร็จ');
+    }
+  };
+
+  const handleClearAllQualifications = async () => {
+    if (!window.confirm('ต้องการลบข้อมูลวุฒิที่บันทึกไว้ทั้งหมดใช่ไหม?')) return;
+    try {
+      await userService.clearQualification();
+      setQualifications([]);
+      setJobs([]);
+      toast.success('ลบข้อมูลวุฒิทั้งหมดเรียบร้อยแล้ว');
+    } catch {
+      toast.error('ลบข้อมูลไม่สำเร็จ');
+    }
+  };
+
+  const handleSaveManualQualification = async (e) => {
+    e.preventDefault();
+    if (!manualForm.degree.trim() && !manualForm.branch.trim() && !manualForm.majorField.trim()) {
+      toast.error('กรุณากรอกชื่อปริญญา หรือสาขาวิชาอย่างน้อย 1 ช่อง');
+      return;
+    }
+    setSavingManual(true);
+    try {
+      const res = await userService.saveQualification({
+        level: manualForm.level,
+        degree: manualForm.degree.trim(),
+        branch: manualForm.branch.trim(),
+        university: manualForm.university.trim(),
+        majorField: manualForm.majorField.trim() || manualForm.branch.trim(),
+        tracks: manualForm.branch.trim() ? [manualForm.branch.trim()] : [],
+        cert: false,
+      });
+      if (res?.success) {
+        toast.success('เพิ่มวุฒิการศึกษาเรียบร้อยแล้ว');
+        setManualForm({ level: 'ป.โท', degree: '', branch: '', university: '', majorField: '' });
+        setShowManualForm(false);
+        await loadEligibleJobs();
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'เพิ่มวุฒิไม่สำเร็จ');
+    } finally {
+      setSavingManual(false);
     }
   };
 
@@ -151,13 +222,23 @@ export default function ProfileEligibleJobs() {
             </div>
           </div>
 
-          <Link
-            to="/accreditation"
-            className="inline-flex items-center gap-2 rounded-2xl bg-[#ffcc00] px-4 py-2.5 text-xs sm:text-sm font-black text-[#1a0533] shadow hover:brightness-105 transition-all"
-          >
-            <Search size={15} />
-            <span>{qualification ? 'เปลี่ยนวุฒิ ก.พ.' : 'เช็กและบันทึกวุฒิ ก.พ.'}</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowManualForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white hover:bg-white/25 transition-all cursor-pointer"
+            >
+              <Plus size={15} />
+              <span>กรอกวุฒิเอง</span>
+            </button>
+            <Link
+              to="/accreditation"
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#ffcc00] px-4 py-2.5 text-xs sm:text-sm font-black text-[#1a0533] shadow hover:brightness-105 transition-all"
+            >
+              {qualifications.length > 0 ? <Plus size={15} /> : <Search size={15} />}
+              <span>{qualifications.length > 0 ? 'เพิ่มวุฒิ ก.พ.' : 'เช็กและบันทึกวุฒิ ก.พ.'}</span>
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -190,7 +271,7 @@ export default function ProfileEligibleJobs() {
               placeholder="ระบุใบประกอบวิชาชีพ (ถ้ามี) เช่น กว., ครู, พยาบาล, เภสัชกรรม"
               className="flex-1 min-w-[240px] rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
             />
-            {qualification && (
+            {qualifications.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleToggleLicense(true, licenseType)}
@@ -203,8 +284,115 @@ export default function ProfileEligibleJobs() {
         )}
       </div>
 
-      {/* Saved Qualification Card OR Empty State */}
-      {!qualification ? (
+      {/* Manual Qualification Form (for multiple degrees / ป.โท / ป.เอก) */}
+      {showManualForm && (
+        <form
+          onSubmit={handleSaveManualQualification}
+          className="rounded-3xl border border-amber-300/35 bg-white/10 backdrop-blur-md p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                <GraduationCap size={18} className="text-amber-300" />
+                <span>เพิ่มวุฒิการศึกษาเพิ่มเติม (เช่น ป.ตรี ใบที่ 2 / ป.โท / ป.เอก)</span>
+              </h2>
+              <p className="text-xs text-white/75 mt-0.5">
+                หากต้องการข้อมูลสาขา/ทางตามหนังสือรับรอง ก.พ. แนะนำใช้ปุ่ม &quot;เพิ่มวุฒิ ก.พ.&quot; เพื่อค้นหาจากฐานข้อมูล ก.พ.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowManualForm(false)}
+              className="rounded-xl p-1.5 text-white/70 hover:bg-white/15 hover:text-white cursor-pointer"
+              aria-label="ปิดฟอร์มเพิ่มวุฒิ"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-white/85 mb-1">ระดับวุฒิ *</label>
+              <select
+                value={manualForm.level}
+                onChange={(e) => setManualForm((f) => ({ ...f, level: e.target.value }))}
+                className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              >
+                {EDUCATION_LEVEL_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-white/85 mb-1">ชื่อปริญญา *</label>
+              <input
+                type="text"
+                value={manualForm.degree}
+                onChange={(e) => setManualForm((f) => ({ ...f, degree: e.target.value }))}
+                placeholder="เช่น บริหารธุรกิจมหาบัณฑิต"
+                className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-white/85 mb-1">สาขาวิชา / วิชาเอก *</label>
+              <input
+                type="text"
+                value={manualForm.branch}
+                onChange={(e) => setManualForm((f) => ({ ...f, branch: e.target.value }))}
+                placeholder="เช่น การจัดการ / วิศวกรรมคอมพิวเตอร์"
+                className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-white/85 mb-1">ทาง / กลุ่มสาขา ก.พ. (ถ้าทราบ)</label>
+              <input
+                type="text"
+                value={manualForm.majorField}
+                onChange={(e) => setManualForm((f) => ({ ...f, majorField: e.target.value }))}
+                placeholder="เช่น บริหารธุรกิจ / รัฐประศาสนศาสตร์"
+                className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-2">
+              <label className="block text-xs font-bold text-white/85 mb-1">มหาวิทยาลัย / สถาบัน (ไม่บังคับ)</label>
+              <input
+                type="text"
+                value={manualForm.university}
+                onChange={(e) => setManualForm((f) => ({ ...f, university: e.target.value }))}
+                placeholder="เช่น จุฬาลงกรณ์มหาวิทยาลัย"
+                className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#ffcc00]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowManualForm(false)}
+              className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              disabled={savingManual}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#ffcc00] px-5 py-2 text-xs sm:text-sm font-black text-[#1a0533] shadow hover:brightness-105 disabled:opacity-60 cursor-pointer"
+            >
+              <Plus size={15} />
+              <span>{savingManual ? 'กำลังบันทึก...' : 'บันทึกวุฒินี้'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Saved Qualifications Cards OR Empty State */}
+      {qualifications.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-white/25 bg-white/5 p-10 text-center space-y-4">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300 border border-amber-300/30">
             <GraduationCap size={32} />
@@ -225,66 +413,95 @@ export default function ProfileEligibleJobs() {
         </div>
       ) : (
         <>
-          <div className="rounded-3xl border border-white/20 bg-white p-5 sm:p-6 text-slate-900 shadow-xl space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-extrabold text-emerald-700">
-                  <CheckCircle2 size={14} />
-                  <span>วุฒิที่บันทึกไว้ ({qualification.level || 'ไม่ระบุระดับ'})</span>
-                </span>
-                <h2 className="text-lg sm:text-xl font-black text-slate-900 mt-2">
-                  {qualification.degree} {qualification.branch ? `(${qualification.branch})` : ''}
-                </h2>
-                {qualification.university && (
-                  <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-                    {qualification.university} {qualification.faculty ? `• ${qualification.faculty}` : ''}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {qualification.cert && qualification.id && (
-                  <a
-                    href={`https://accreditation.ocsc.go.th/accreditation/cert/${qualification.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
-                  >
-                    <FileCheck2 size={14} />
-                    <span>ใบรับรอง ก.พ.</span>
-                    <ExternalLink size={12} />
-                  </a>
-                )}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-black text-white/95 flex items-center gap-2">
+                <GraduationCap size={18} className="text-amber-300" />
+                <span>วุฒิการศึกษาที่บันทึกไว้ ({qualifications.length} วุฒิ)</span>
+              </h2>
+              {qualifications.length > 1 && (
                 <button
                   type="button"
-                  onClick={handleClearQualification}
-                  title="ลบวุฒิที่บันทึก"
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                  onClick={handleClearAllQualifications}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-300/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
                 >
-                  <Trash2 size={14} />
-                  <span>ลบวุฒิ</span>
+                  <Trash2 size={13} />
+                  <span>ลบทั้งหมด</span>
                 </button>
-              </div>
+              )}
             </div>
 
-            {(qualification.majorField || (qualification.tracks && qualification.tracks.length > 0)) && (
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-                {qualification.majorField && (
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-extrabold text-amber-950">
-                    <BookOpen size={13} className="text-amber-700" />
-                    {qualification.majorField}
-                  </span>
-                )}
-                {(qualification.tracks || []).map((t, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex items-center rounded-xl bg-sky-100 border border-sky-300 px-3 py-1 text-xs font-extrabold text-sky-950"
-                  >
-                    {t}
-                  </span>
-                ))}
-              </div>
-            )}
+            <div className="grid grid-cols-1 gap-3">
+              {qualifications.map((q, idx) => (
+                <div
+                  key={q.uid || q.id || idx}
+                  className="rounded-3xl border border-white/20 bg-white p-5 sm:p-6 text-slate-900 shadow-xl space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-extrabold text-emerald-700">
+                        <CheckCircle2 size={14} />
+                        <span>
+                          {qualifications.length > 1 ? `วุฒิที่ ${idx + 1} • ` : 'วุฒิที่บันทึกไว้ '}
+                          ({q.level || 'ไม่ระบุระดับ'})
+                        </span>
+                      </span>
+                      <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-2">
+                        {q.degree || q.branch} {q.degree && q.branch ? `(${q.branch})` : ''}
+                      </h3>
+                      {q.university && (
+                        <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
+                          {q.university} {q.faculty ? `• ${q.faculty}` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {q.cert && q.id && (
+                        <a
+                          href={`https://accreditation.ocsc.go.th/accreditation/cert/${q.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                        >
+                          <FileCheck2 size={14} />
+                          <span>ใบรับรอง ก.พ.</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveQualification(q)}
+                        title="ลบวุฒินี้"
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                        <span>ลบวุฒิ</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(q.majorField || (q.tracks && q.tracks.length > 0)) && (
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                      {q.majorField && (
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-extrabold text-amber-950">
+                          <BookOpen size={13} className="text-amber-700" />
+                          {q.majorField}
+                        </span>
+                      )}
+                      {(q.tracks || []).map((t, i) => (
+                        <span
+                          key={i}
+                          className="inline-flex items-center rounded-xl bg-sky-100 border border-sky-300 px-3 py-1 text-xs font-extrabold text-sky-950"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Matching Jobs List */}
@@ -404,6 +621,11 @@ export default function ProfileEligibleJobs() {
                         คุณสมบัติวุฒิ: {job.education_requirement}
                       </div>
                     ) : null}
+                    {qualifications.length > 1 && Array.isArray(job.matched_qualifications) && job.matched_qualifications.length > 0 && (
+                      <div className="text-[11px] text-amber-200 font-semibold mt-1.5 line-clamp-1">
+                        ตรงกับวุฒิ: {job.matched_qualifications.join(' / ')}
+                      </div>
+                    )}
                     {job.requires_license && job.license_name && (
                       <div className="text-[11px] text-rose-200 mt-1 line-clamp-1">
                         ต้องมีใบประกอบวิชาชีพ: {job.license_name}

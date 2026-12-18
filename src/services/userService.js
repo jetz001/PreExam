@@ -61,8 +61,9 @@ const userService = {
         return response.data;
     },
 
-    clearQualification: async () => {
-        const response = await api.delete('/users/qualification');
+    clearQualification: async (id = null) => {
+        const query = id ? `?id=${encodeURIComponent(id)}` : '';
+        const response = await api.delete(`/users/qualification${query}`);
         return response.data;
     },
 

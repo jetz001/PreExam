@@ -95,7 +95,20 @@ export default function Accreditation() {
   const [jobTypeFilter, setJobTypeFilter] = useState('all');
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [savingQual, setSavingQual] = useState(false);
-  const [savedQualId, setSavedQualId] = useState(null);
+  const [savedQualIds, setSavedQualIds] = useState([]);
+
+  useEffect(() => {
+    const currentUser = authService.getCurrentUser();
+    if (!currentUser) return;
+    userService
+      .getQualification()
+      .then((res) => {
+        if (res?.success && Array.isArray(res.qualifications)) {
+          setSavedQualIds(res.qualifications.map((q) => String(q.id || q.uid || '')).filter(Boolean));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSaveQualification = async () => {
     const currentUser = authService.getCurrentUser();
@@ -107,8 +120,9 @@ export default function Accreditation() {
     if (!source) return;
     setSavingQual(true);
     try {
+      const targetId = source.id || selectedItem?.id;
       const res = await userService.saveQualification({
-        id: source.id || selectedItem?.id,
+        id: targetId,
         level: source.level || selectedItem?.level || '',
         degree: source.degree || selectedItem?.degree || '',
         branch: source.branch || selectedItem?.branch || '',
@@ -121,8 +135,12 @@ export default function Accreditation() {
         cert: Boolean(source.cert),
       });
       if (res?.success) {
-        setSavedQualId(source.id || selectedItem?.id);
-        toast.success('บันทึกวุฒิแล้ว! ระบบจะแจ้งเตือนเมื่องานใหม่ตรงกับวุฒิของคุณ');
+        if (Array.isArray(res.qualifications)) {
+          setSavedQualIds(res.qualifications.map((q) => String(q.id || q.uid || '')).filter(Boolean));
+        } else if (targetId) {
+          setSavedQualIds((prev) => Array.from(new Set([...prev, String(targetId)])));
+        }
+        toast.success('เพิ่มวุฒิเรียบร้อย! ระบบจะแจ้งเตือนเมื่องานใหม่ตรงกับวุฒิของคุณ');
       }
     } catch (err) {
       toast.error(err?.response?.data?.message || 'บันทึกวุฒิไม่สำเร็จ');
@@ -500,19 +518,21 @@ export default function Accreditation() {
                           <span>
                             {savingQual
                               ? 'กำลังบันทึก...'
-                              : savedQualId === selectedItem.id
-                                ? 'บันทึกวุฒิแล้ว'
-                                : 'บันทึกเป็นวุฒิของฉัน'}
+                              : savedQualIds.includes(String(selectedItem.id))
+                                ? 'บันทึกวุฒินี้แล้ว'
+                                : savedQualIds.length > 0
+                                  ? 'เพิ่มเป็นวุฒิของฉัน'
+                                  : 'บันทึกเป็นวุฒิของฉัน'}
                           </span>
                         </button>
 
-                        {savedQualId === selectedItem.id && (
+                        {(savedQualIds.includes(String(selectedItem.id)) || savedQualIds.length > 0) && (
                           <Link
                             to="/profile/eligible-jobs"
                             className="inline-flex items-center gap-1 rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-200 transition-colors"
                           >
                             <Briefcase size={13} />
-                            <span>ดูใน My Profile</span>
+                            <span>ดูวุฒิทั้งหมด ({savedQualIds.length})</span>
                           </Link>
                         )}
 

@@ -4392,17 +4392,10 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const row = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
                 .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
-            let qual: any = null;
-            if (row?.qualification_json) {
-                try { qual = JSON.parse(row.qualification_json); } catch {}
-            }
-            const has_license = Boolean(Number(row?.has_license ?? qual?.has_license ?? 0));
-            const license_type = String(row?.license_type ?? qual?.license_type ?? "");
-            if (qual) {
-                qual.has_license = has_license;
-                qual.license_type = license_type;
-            }
-            return json({ success: true, data: qual, has_license, license_type });
+            const quals = parseQualificationsList(row?.qualification_json, row?.has_license, row?.license_type);
+            const has_license = Boolean(Number(row?.has_license ?? quals[0]?.has_license ?? 0));
+            const license_type = String(row?.license_type ?? quals[0]?.license_type ?? "");
+            return json({ success: true, data: quals[0] || null, qualifications: quals, has_license, license_type });
         }
 
         if (url.pathname === "/api/users/license" && request.method === "PUT") {
@@ -4417,12 +4410,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 .first<{ qualification_json?: string | null }>();
             let nextQualJson = row?.qualification_json || null;
             if (nextQualJson) {
-                try {
-                    const parsed = JSON.parse(nextQualJson);
-                    parsed.has_license = has_license;
-                    parsed.license_type = license_type;
-                    nextQualJson = JSON.stringify(parsed);
-                } catch {}
+                const quals = parseQualificationsList(nextQualJson, has_license, license_type);
+                nextQualJson = quals.length > 0 ? JSON.stringify(quals) : null;
             }
 
             await env.DB.prepare(
@@ -4434,7 +4423,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             return json({ success: true, data: { has_license, license_type } });
         }
 
-        if (url.pathname === "/api/users/qualification" && request.method === "PUT") {
+        if (url.pathname === "/api/users/qualification" && (request.method === "PUT" || request.method === "POST")) {
             const auth = await requireAuthUserId(request, env);
             if ("error" in auth) return auth.error;
             const body = (await readJson(request)) as any;
@@ -4444,49 +4433,64 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const existingRow = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
                 .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
-            let existingQual: any = null;
-            if (existingRow?.qualification_json) {
-                try { existingQual = JSON.parse(existingRow.qualification_json); } catch {}
-            }
+            const existingQuals = parseQualificationsList(existingRow?.qualification_json, existingRow?.has_license, existingRow?.license_type);
             const has_license =
                 body.has_license !== undefined
                     ? Boolean(body.has_license)
-                    : Boolean(Number(existingRow?.has_license ?? existingQual?.has_license ?? 0));
+                    : Boolean(Number(existingRow?.has_license ?? existingQuals[0]?.has_license ?? 0));
             const license_type =
                 body.license_type !== undefined
                     ? String(body.license_type || "").trim()
-                    : String(existingRow?.license_type ?? existingQual?.license_type ?? "");
-            const qual = {
-                id: body.id || null,
-                level: String(body.level || "").trim(),
-                degree: String(body.degree || "").trim(),
-                branch: String(body.branch || "").trim(),
-                university: String(body.university || "").trim(),
-                faculty: String(body.faculty || "").trim(),
-                majorField: String(body.majorField || "").trim(),
-                tracks: Array.isArray(body.tracks) ? body.tracks.map((t: any) => String(t).trim()).filter(Boolean) : [],
-                letterNo: String(body.letterNo || "").trim(),
-                letterDate: String(body.letterDate || "").trim(),
-                cert: Boolean(body.cert),
+                    : String(existingRow?.license_type ?? existingQuals[0]?.license_type ?? "");
+            const qual = normalizeQualificationItem(
+                {
+                    ...body,
+                    uid: body.uid || (body.id ? String(body.id) : crypto.randomUUID()),
+                    saved_at: new Date().toISOString(),
+                },
                 has_license,
-                license_type,
-                saved_at: new Date().toISOString(),
-            };
+                license_type
+            );
+            const newKey = getQualificationDedupeKey(qual);
+            const nextQuals = [...existingQuals];
+            const matchIdx = nextQuals.findIndex(
+                (q) => (qual.uid && q.uid === qual.uid) || getQualificationDedupeKey(q) === newKey
+            );
+            if (matchIdx >= 0) {
+                nextQuals[matchIdx] = { ...nextQuals[matchIdx], ...qual, uid: nextQuals[matchIdx].uid || qual.uid };
+            } else {
+                nextQuals.push(qual);
+            }
             await env.DB.prepare(
                 "UPDATE users SET qualification_json = ?, has_license = ?, license_type = ?, notify_news_update = COALESCE(notify_news_update, 1), updated_at = ? WHERE id = ?"
             )
-                .bind(JSON.stringify(qual), has_license ? 1 : 0, license_type, new Date().toISOString(), String(auth.userId))
+                .bind(JSON.stringify(nextQuals), has_license ? 1 : 0, license_type, new Date().toISOString(), String(auth.userId))
                 .run();
-            return json({ success: true, data: qual });
+            return json({ success: true, data: qual, qualifications: nextQuals });
         }
 
         if (url.pathname === "/api/users/qualification" && request.method === "DELETE") {
             const auth = await requireAuthUserId(request, env);
             if ("error" in auth) return auth.error;
+            const targetId = String(url.searchParams.get("id") || url.searchParams.get("uid") || "").trim();
+            if (targetId) {
+                const existingRow = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
+                    .bind(String(auth.userId))
+                    .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
+                const existingQuals = parseQualificationsList(existingRow?.qualification_json, existingRow?.has_license, existingRow?.license_type);
+                const remaining = existingQuals.filter(
+                    (q) => String(q.uid || "") !== targetId && String(q.id || "") !== targetId
+                );
+                const nextJson = remaining.length > 0 ? JSON.stringify(remaining) : null;
+                await env.DB.prepare("UPDATE users SET qualification_json = ?, updated_at = ? WHERE id = ?")
+                    .bind(nextJson, new Date().toISOString(), String(auth.userId))
+                    .run();
+                return json({ success: true, message: "Qualification removed", qualifications: remaining });
+            }
             await env.DB.prepare("UPDATE users SET qualification_json = NULL, updated_at = ? WHERE id = ?")
                 .bind(new Date().toISOString(), String(auth.userId))
                 .run();
-            return json({ success: true, message: "Qualification cleared" });
+            return json({ success: true, message: "Qualification cleared", qualifications: [] });
         }
 
         if (url.pathname === "/api/users/eligible-jobs" && request.method === "GET") {
@@ -4495,19 +4499,21 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const row = await env.DB.prepare("SELECT qualification_json, has_license, license_type FROM users WHERE id = ?")
                 .bind(String(auth.userId))
                 .first<{ qualification_json?: string | null; has_license?: number | null; license_type?: string | null }>();
-            let qual: any = null;
-            if (row?.qualification_json) {
-                try { qual = JSON.parse(row.qualification_json); } catch {}
+            const quals = parseQualificationsList(row?.qualification_json, row?.has_license, row?.license_type);
+            const has_license = Boolean(Number(row?.has_license ?? quals[0]?.has_license ?? 0));
+            const license_type = String(row?.license_type ?? quals[0]?.license_type ?? "");
+            if (quals.length === 0) {
+                return json({ success: true, qualification: null, qualifications: [], has_license, license_type, data: [] });
             }
-            const has_license = Boolean(Number(row?.has_license ?? qual?.has_license ?? 0));
-            const license_type = String(row?.license_type ?? qual?.license_type ?? "");
-            if (!qual) {
-                return json({ success: true, qualification: null, has_license, license_type, data: [] });
-            }
-            qual.has_license = has_license;
-            qual.license_type = license_type;
-            const matched = await findMatchingJobsForQualification(env.DB, qual, true);
-            return json({ success: true, qualification: qual, has_license, license_type, data: matched.slice(0, 50) });
+            const matched = await findMatchingJobsForQualifications(env.DB, quals, true);
+            return json({
+                success: true,
+                qualification: quals[0],
+                qualifications: quals,
+                has_license,
+                license_type,
+                data: matched.slice(0, 80),
+            });
         }
 
         // /api/users/scholarship-profile (GET & PUT)
@@ -4529,10 +4535,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (row?.scholarship_profile_json) {
                 try { profile = JSON.parse(row.scholarship_profile_json); } catch {}
             }
-            let qual: any = null;
-            if (row?.qualification_json) {
-                try { qual = JSON.parse(row.qualification_json); } catch {}
-            }
+            const quals = parseQualificationsList(row?.qualification_json, row?.has_license, row?.license_type);
+            const qual = quals.find((q) => normalizeEducationLevel(q.level || "") === "ป.ตรี") || quals[0] || null;
             return json({
                 success: true,
                 data: profile,
@@ -4604,10 +4608,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (row?.scholarship_profile_json) {
                 try { profile = JSON.parse(row.scholarship_profile_json); } catch {}
             }
-            let qual: any = null;
-            if (row?.qualification_json) {
-                try { qual = JSON.parse(row.qualification_json); } catch {}
-            }
+            const quals = parseQualificationsList(row?.qualification_json, row?.has_license, row?.license_type);
+            const qual = quals.find((q) => normalizeEducationLevel(q.level || "") === "ป.ตรี") || quals[0] || null;
 
             const { results: scholarshipRows } = await env.DB.prepare(
                 "SELECT * FROM scholarships WHERE status = 'published' ORDER BY program_type ASC, unit_code ASC"
@@ -6767,8 +6769,51 @@ function evaluateJobMatch(
     return null;
 }
 
-async function findMatchingJobsForQualification(db: D1Database, qual: any, respectLicense = false) {
-    const keywords = buildQualificationKeywords(qual);
+function normalizeQualificationItem(q: any, hasLicense: boolean, licenseType: string) {
+    const id = q?.id || null;
+    return {
+        uid: String(q?.uid || id || crypto.randomUUID()),
+        id,
+        level: String(q?.level || "").trim(),
+        degree: String(q?.degree || "").trim(),
+        branch: String(q?.branch || "").trim(),
+        university: String(q?.university || "").trim(),
+        faculty: String(q?.faculty || "").trim(),
+        majorField: String(q?.majorField || "").trim(),
+        tracks: Array.isArray(q?.tracks) ? q.tracks.map((t: any) => String(t).trim()).filter(Boolean) : [],
+        letterNo: String(q?.letterNo || "").trim(),
+        letterDate: String(q?.letterDate || "").trim(),
+        cert: Boolean(q?.cert),
+        has_license: hasLicense,
+        license_type: licenseType,
+        saved_at: String(q?.saved_at || new Date().toISOString()),
+    };
+}
+
+function getQualificationDedupeKey(q: any): string {
+    if (q?.id) return `id:${String(q.id)}`;
+    return `txt:${String(q?.level || "").trim().toLowerCase()}|${String(q?.degree || "").trim().toLowerCase()}|${String(q?.branch || "").trim().toLowerCase()}|${String(q?.university || "").trim().toLowerCase()}`;
+}
+
+function parseQualificationsList(raw: string | null | undefined, hasLicenseRaw?: number | boolean | null, licenseTypeRaw?: string | null) {
+    if (!raw) return [];
+    let parsed: any = null;
+    try { parsed = JSON.parse(raw); } catch { return []; }
+    const arr = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" ? [parsed] : []);
+    const first = arr[0];
+    const has_license = Boolean(Number(hasLicenseRaw ?? first?.has_license ?? 0));
+    const license_type = String(licenseTypeRaw ?? first?.license_type ?? "");
+    return arr
+        .filter((item: any) => item && typeof item === "object" && (item.branch || item.majorField || item.degree))
+        .map((item: any) => normalizeQualificationItem(item, has_license, license_type));
+}
+
+async function findMatchingJobsForQualifications(db: D1Database, quals: any[], respectLicense = false) {
+    if (!quals || quals.length === 0) return [];
+    const preparedQuals = quals.map((q) => ({
+        qual: q,
+        keywords: buildQualificationKeywords(q),
+    }));
     const { results: jobRows } = await db.prepare(
         `SELECT id, title, agency, application_start, application_end, education_levels, education_requirement, accepted_majors, requires_license, license_name, metadata, created_at
          FROM news
@@ -6782,11 +6827,38 @@ async function findMatchingJobsForQualification(db: D1Database, qual: any, respe
     for (const row of (jobRows || []) as any[]) {
         const deadline = parseThaiDeadline(row.application_end || "");
         if (deadline && deadline < now) continue;
-        const m = evaluateJobMatch(row, qual, keywords, respectLicense);
-        if (m) matched.push(m);
+
+        let bestMatch: any = null;
+        const matchedQualLabels: string[] = [];
+        const allHitTerms = new Set<string>();
+
+        for (const { qual, keywords } of preparedQuals) {
+            const m = evaluateJobMatch(row, qual, keywords, respectLicense);
+            if (!m) continue;
+            const label = [qual.level, qual.branch || qual.degree].filter(Boolean).join(" • ");
+            if (label && !matchedQualLabels.includes(label)) {
+                matchedQualLabels.push(label);
+            }
+            for (const ht of m.hit_terms || []) {
+                allHitTerms.add(ht);
+            }
+            if (!bestMatch || m.score > bestMatch.score) {
+                bestMatch = m;
+            }
+        }
+
+        if (bestMatch) {
+            bestMatch.matched_qualifications = matchedQualLabels;
+            bestMatch.hit_terms = Array.from(allHitTerms).slice(0, 6);
+            matched.push(bestMatch);
+        }
     }
     matched.sort((a, b) => b.score - a.score);
     return matched;
+}
+
+async function findMatchingJobsForQualification(db: D1Database, qual: any, respectLicense = false) {
+    return findMatchingJobsForQualifications(db, [qual], respectLicense);
 }
 
 async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], addLog?: (msg: string) => void) {
@@ -6807,30 +6879,36 @@ async function notifyUsersForNewMatchingJobs(db: D1Database, newJobs: any[], add
         const now = new Date().toISOString();
 
         for (const u of userRows as any[]) {
-            let qual: any = null;
-            try { qual = JSON.parse(u.qualification_json); } catch {}
-            if (!qual) continue;
-            qual.has_license = Boolean(Number(u.has_license ?? qual.has_license ?? 0));
-            qual.license_type = String(u.license_type ?? qual.license_type ?? "");
-            const keywords = buildQualificationKeywords(qual);
+            const quals = parseQualificationsList(u.qualification_json, u.has_license, u.license_type);
+            if (quals.length === 0) continue;
+            const prepared = quals.map((q) => ({ qual: q, keywords: buildQualificationKeywords(q) }));
 
-            const matchedForUser: any[] = [];
+            const exactMatches: { match: any; qual: any }[] = [];
+            const allMajorsMatches: { match: any; qual: any }[] = [];
+
             for (const job of newJobs) {
-                const m = evaluateJobMatch(job, qual, keywords, true);
-                if (m && m.match_type === "exact") {
-                    matchedForUser.push(m);
+                let bestExact: { match: any; qual: any } | null = null;
+                let bestAll: { match: any; qual: any } | null = null;
+                for (const { qual, keywords } of prepared) {
+                    const m = evaluateJobMatch(job, qual, keywords, true);
+                    if (!m) continue;
+                    if (m.match_type === "exact" && (!bestExact || m.score > bestExact.match.score)) {
+                        bestExact = { match: m, qual };
+                    } else if (m.match_type === "all_majors" && (!bestAll || m.score > bestAll.match.score)) {
+                        bestAll = { match: m, qual };
+                    }
+                }
+                if (bestExact) {
+                    exactMatches.push(bestExact);
+                } else if (bestAll) {
+                    allMajorsMatches.push(bestAll);
                 }
             }
 
             // Fallback: if no exact keyword match, check explicitly open all-majors jobs (do not spam check_announcement)
-            if (matchedForUser.length === 0) {
-                for (const job of newJobs) {
-                    const m = evaluateJobMatch(job, qual, keywords, true);
-                    if (m && m.match_type === "all_majors") matchedForUser.push(m);
-                }
-            }
+            const matchedForUser = exactMatches.length > 0 ? exactMatches : allMajorsMatches;
 
-            for (const m of matchedForUser.slice(0, 3)) {
+            for (const { match: m, qual } of matchedForUser.slice(0, 3)) {
                 const msg =
                     m.match_type === "exact"
                         ? `งานใหม่ตรงวุฒิคุณ: ${m.title} (${m.agency})`
