@@ -10,6 +10,17 @@ import {
     createDoorPlaqueTexture,
     createQuestionPaperTexture,
 } from '../utils/scp087Scene';
+import { startNumberSeriesBannerLoop } from '../utils/numberSeriesBannerAnim';
+
+function NumberSeriesHeroArt({ variant = 0 }) {
+    const canvasRef = useRef(null);
+
+    useEffect(() => {
+        return startNumberSeriesBannerLoop(canvasRef.current, variant);
+    }, [variant]);
+
+    return <canvas ref={canvasRef} className="w-full h-full block" />;
+}
 
 /* ─────────────────────────────────────────────
    Real 3D Three.js Diorama Cover for Kart GP
@@ -551,7 +562,9 @@ export default function SteamArcadeBanner() {
             <div className="relative flex flex-col lg:flex-row rounded-2xl overflow-hidden bg-[#121a24] border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
                 {/* Left 65%: Widescreen Hero Key Art + Steam Bottom Title Strip */}
                 <div className="relative w-full lg:w-[65%] h-56 sm:h-72 lg:h-[310px] bg-slate-950 overflow-hidden shrink-0">
-                    {game.id === 'scp-087' ? (
+                    {game.id === 'number-series' ? (
+                        <NumberSeriesHeroArt variant={thumbHover} />
+                    ) : game.id === 'scp-087' ? (
                         <Stairwell404HeroArt variant={thumbHover} />
                     ) : game.id === 'kart-rally' ? (
                         <Kart3DHeroArt variant={thumbHover} />
