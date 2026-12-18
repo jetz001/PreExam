@@ -449,6 +449,24 @@ function Stairwell404HeroArt({ variant = 0 }) {
 ───────────────────────────────────────────── */
 const FEATURED_GAMES = [
     {
+        id: 'number-series',
+        title: 'อนุกรม (Number Series Arena)',
+        logoTop: 'NUMBER SERIES',
+        logoMain: 'อนุกรม ก.พ.',
+        ribbonText: 'NEW MATH ARENA',
+        ribbonColor: 'bg-emerald-600',
+        ratingLine: 'โจทย์อนุกรมจริงจากคลัง D1 • เครื่องคิดเลขในตัว',
+        trendTitle: 'ฝึกคิดความถี่อนุกรม ก.พ.!',
+        trendSub: 'โหมด 10 / 20 / 30 ข้อ • แข่งกับบอท & เพื่อน • สกอร์บอร์ด',
+        priceBadge: 'เล่นฟรี',
+        thumbs: [
+            { label: 'โหมด 10 ข้อ', grad: 'from-emerald-900 via-teal-900 to-cyan-900' },
+            { label: 'โหมด 20 ข้อ', grad: 'from-teal-900 via-emerald-800 to-slate-900' },
+            { label: 'โหมด 30 ข้อ', grad: 'from-cyan-950 via-teal-900 to-emerald-950' },
+            { label: 'เครื่องคิดเลข + บอท', grad: 'from-slate-900 via-emerald-900 to-teal-950' },
+        ],
+    },
+    {
         id: 'scp-087',
         title: 'STAIRWELL 404: บันไดมรณะขึ้นชั้น',
         logoTop: 'STAIRWELL 404',

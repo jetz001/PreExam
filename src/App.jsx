@@ -8,6 +8,7 @@ import Exam from './views/Exam';
 import Arcade from './views/Arcade';
 import SpaceQuizShooter from './views/SpaceQuizShooter';
 import Scp087Game from './views/Scp087Game';
+import NumberSeriesGame from './views/NumberSeriesGame';
 // import Admin from './views/Admin'; // Replaced by detailed admin routes
 import AdminLayout from './layouts/AdminLayout';
 import DashboardOverview from './views/admin/DashboardOverview';
@@ -154,6 +155,7 @@ function App() {
         <Route path="/arcade/space-quiz" element={<SpaceQuizShooter />} />
         <Route path="/arcade/stairwell-404" element={<Scp087Game />} />
         <Route path="/arcade/scp-087" element={<Scp087Game />} />
+        <Route path="/arcade/number-series" element={<NumberSeriesGame />} />
 
         {/* Gamified Profile / Dashboard */}
         <Route path="/profile" element={<ProfileLayout />}>

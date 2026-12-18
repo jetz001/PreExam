@@ -29,6 +29,7 @@ import ArcadeChat from '../components/ArcadeChat';
 import SpaceQuizShooter from './SpaceQuizShooter';
 import KartRallyGame, { KART_MAPS } from './KartRallyGame';
 import Scp087Game, { SCP_MAPS } from './Scp087Game';
+import NumberSeriesGame, { SERIES_MAPS } from './NumberSeriesGame';
 import SteamArcadeBanner from '../components/SteamArcadeBanner';
 
 /* ─────────────────────────────────────────────
@@ -89,6 +90,25 @@ const ARCADE_CATALOG = {
             label: m.label,
             desc: m.desc,
             floors: m.floors,
+        })),
+    },
+    'number-series': {
+        type: 'number-series',
+        gameId: 'number-series-arena',
+        title: 'อนุกรม (Number Series Arena)',
+        shortTitle: 'อนุกรม',
+        subtitle: 'ฝึกหาความถี่อนุกรม ก.พ. จาก D1 พร้อมเครื่องคิดเลขในตัว & แข่งกับบอท',
+        badgeText: 'MATH SPEED',
+        maxPlayers: 4,
+        defaultBots: 3,
+        headerGradient: 'from-emerald-600 via-teal-600 to-cyan-600',
+        borderAccent: 'border-emerald-400/60',
+        glowColor: 'rgba(16, 185, 129, 0.4)',
+        maps: SERIES_MAPS.map((m) => ({
+            id: m.id,
+            label: m.label,
+            desc: m.desc,
+            questionLimit: m.questionLimit,
         })),
     },
 };
@@ -475,6 +495,23 @@ export default function Arcade() {
 
     // ─── RENDER ACTIVE GAME FULLSCREEN ───
     if (playingSession) {
+        if (playingSession.gameType === 'number-series') {
+            const seriesMeta = ARCADE_CATALOG['number-series'];
+            const mapCfg = seriesMeta.maps.find((m) => m.id === playingSession.mapId) || seriesMeta.maps[0];
+            return (
+                <div className="fixed inset-0 z-[120] bg-[#0f0c29] flex flex-col overflow-hidden">
+                    <NumberSeriesGame
+                        mapId={playingSession.mapId}
+                        roster={playingSession.roster}
+                        playerName={player.name}
+                        gameId="number-series-arena"
+                        questionLimit={mapCfg.questionLimit || 10}
+                        onRaceFinish={handleGameFinish}
+                        onExit={handleExitGame}
+                    />
+                </div>
+            );
+        }
         if (playingSession.gameType === 'scp-087') {
             return (
                 <div className="fixed inset-0 z-[120] bg-black flex flex-col overflow-hidden">
@@ -580,7 +617,7 @@ export default function Arcade() {
                                 >
                                     {Object.values(ARCADE_CATALOG).map((g) => (
                                         <option key={g.type} value={g.type} className="bg-slate-900 text-white">
-                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : '🚀 '}
+                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : g.type === 'number-series' ? '🔢 ' : '🚀 '}
                                             {g.title} ({g.badgeText})
                                         </option>
                                     ))}
@@ -888,7 +925,7 @@ export default function Arcade() {
                                     <option value="all" className="bg-slate-900 text-white">🎮 ทุกเกม ({Object.keys(ARCADE_CATALOG).length} เกม)</option>
                                     {Object.values(ARCADE_CATALOG).map((g) => (
                                         <option key={g.type} value={g.type} className="bg-slate-900 text-white">
-                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : '🚀 '}
+                                            {g.type === 'scp-087' ? '👻 ' : g.type === 'kart-rally' ? '🏎️ ' : g.type === 'number-series' ? '🔢 ' : '🚀 '}
                                             {g.shortTitle}
                                         </option>
                                     ))}

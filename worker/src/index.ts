@@ -3268,6 +3268,73 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
           }
         }
 
+        // /api/arcade/series-questions (GET) - fetch parsed number series questions from D1
+        if (url.pathname === "/api/arcade/series-questions" && request.method === "GET") {
+          const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
+          const { results } = await env.DB.prepare(
+            `SELECT id, question_text, choices, correct_answer, explanation
+             FROM questions
+             WHERE catalogs LIKE '%อนุกรม%'
+             ORDER BY RANDOM()
+             LIMIT 160`
+          ).all();
+
+          const parseNumToken = (raw: string): number | null => {
+            const cleaned = String(raw || "").trim().replace(/,/g, "");
+            if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null;
+            const n = Number(cleaned);
+            return Number.isFinite(n) ? n : null;
+          };
+
+          const parsed: any[] = [];
+          for (const row of (results || []) as any[]) {
+            const qText = String(row.question_text || "").trim();
+            if (!qText || /[\u0E00-\u0E7F]/.test(qText)) continue; // skip Thai word problems
+            const rawTokens = qText
+              .replace(/\.\.\.|…|\?/g, "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (rawTokens.length < 4 || rawTokens.length > 10) continue;
+
+            const nums: number[] = [];
+            let validSeq = true;
+            for (const tok of rawTokens) {
+              const n = parseNumToken(tok);
+              if (n === null) { validSeq = false; break; }
+              nums.push(n);
+            }
+            if (!validSeq) continue;
+
+            let choices: string[] = [];
+            try {
+              const c = JSON.parse(row.choices || "[]");
+              if (Array.isArray(c)) choices = c.map((x: any) => String(x).trim());
+            } catch {}
+            if (choices.length < 2) continue;
+
+            const ansIdx = Number(row.correct_answer) - 1;
+            const correctRaw = Number.isInteger(ansIdx) && ansIdx >= 0 && ansIdx < choices.length
+              ? choices[ansIdx]
+              : String(row.correct_answer || "");
+            const ansNum = parseNumToken(correctRaw);
+            if (ansNum === null) continue;
+
+            parsed.push({
+              id: row.id,
+              sequence: nums,
+              displaySequence: rawTokens,
+              answer: ansNum,
+              displayAnswer: correctRaw,
+              choices,
+              explanation: String(row.explanation || "").trim(),
+            });
+            if (parsed.length >= limit) break;
+          }
+
+          return json({ success: true, data: parsed, count: parsed.length });
+        }
+
         // /api/arcade/score (POST)
         if (url.pathname === "/api/arcade/score" && request.method === "POST") {
           const auth = await requireAuthUserId(request, env);
