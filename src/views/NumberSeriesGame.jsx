@@ -1304,8 +1304,7 @@ export default function NumberSeriesGame({
                                                             setRow2Inputs(next);
                                                         }}
                                                         onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
-                                                        placeholder={currentQ?.isFraction ? '+5/+7' : '+/-/*'}
-                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs text-white placeholder:text-white/40 focus:outline-none"
+                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs text-white focus:outline-none"
                                                     />
                                                     <button
                                                         type="button"
@@ -1353,8 +1352,7 @@ export default function NumberSeriesGame({
                                                             setRow3Inputs(next);
                                                         }}
                                                         onKeyDown={(e) => handleKeyDownCell(e, 3, idx)}
-                                                        placeholder="ชั้น 3"
-                                                        className="w-full min-w-0 bg-transparent text-center font-bold text-xs sm:text-sm text-white placeholder:text-white/35 focus:outline-none"
+                                                        className="w-full min-w-0 bg-transparent text-center font-bold text-xs sm:text-sm text-white focus:outline-none"
                                                     />
                                                     <button
                                                         type="button"
@@ -1402,8 +1400,7 @@ export default function NumberSeriesGame({
                                                             setRow4Inputs(next);
                                                         }}
                                                         onKeyDown={(e) => handleKeyDownCell(e, 4, idx)}
-                                                        placeholder="ชั้น 4"
-                                                        className="w-full min-w-0 bg-transparent text-center font-bold text-xs sm:text-sm text-white placeholder:text-white/35 focus:outline-none"
+                                                        className="w-full min-w-0 bg-transparent text-center font-bold text-xs sm:text-sm text-white focus:outline-none"
                                                     />
                                                     <button
                                                         type="button"
