@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toPng } from 'html-to-image';
+import toast from 'react-hot-toast';
 import {
     ArrowLeft,
     Bot,
     Calculator,
+    Camera,
     Check,
     CheckCircle2,
     Crown,
     Delete,
+    Download,
     HelpCircle,
     Layers,
     Play,
@@ -252,6 +256,44 @@ export default function NumberSeriesGame({
     // Focused cell for mobile calculator toolbar
     const [focusedCell, setFocusedCell] = useState(null); // { row: 1|2|3|4, idx: number }
     const inputRefs = useRef({});
+    const puzzleCaptureRef = useRef(null);
+    const podiumCaptureRef = useRef(null);
+    const [capturing, setCapturing] = useState(false);
+
+    const handleCaptureShareCard = async (targetRef, filename) => {
+        if (!targetRef?.current || capturing) return;
+        setCapturing(true);
+        try {
+            const dataUrl = await toPng(targetRef.current, {
+                pixelRatio: 2,
+                backgroundColor: '#0f0c29',
+                filter: (node) => !node?.dataset?.noCapture,
+            });
+            // Download PNG
+            const link = document.createElement('a');
+            link.download = filename;
+            link.href = dataUrl;
+            link.click();
+
+            // Also try copying image to clipboard for instant Ctrl+V paste into Facebook/LINE groups
+            try {
+                if (navigator.clipboard && window.ClipboardItem) {
+                    const blob = await (await fetch(dataUrl)).blob();
+                    await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+                    toast.success('แคปภาพ + คัดลอกลงคลิปบอร์ดแล้ว! กด Ctrl+V โพสลงกลุ่มได้เลย 📸');
+                    return;
+                }
+            } catch {
+                // clipboard write optional
+            }
+            toast.success('บันทึกรูปภาพพร้อมโพสลงกลุ่มแล้ว! 📸');
+        } catch (err) {
+            console.error('Capture failed:', err);
+            toast.error('ไม่สามารถแคปภาพได้ กรุณาลองใหม่');
+        } finally {
+            setCapturing(false);
+        }
+    };
 
     // Scoring & stats
     const [playerScore, setPlayerScore] = useState(0);
@@ -770,7 +812,20 @@ export default function NumberSeriesGame({
         const humanRank = sortedLeaderboard.findIndex((p) => !p.is_bot) + 1;
         return (
             <div className="min-h-screen bg-gradient-to-br from-[#0f0c29] via-[#1e1b4b] to-[#0b132b] text-white flex items-center justify-center p-4 overflow-y-auto">
-                <div className="max-w-2xl w-full rounded-3xl border border-white/15 bg-white/10 backdrop-blur-xl p-6 sm:p-8 shadow-2xl space-y-6">
+                <div
+                    ref={podiumCaptureRef}
+                    className="max-w-2xl w-full rounded-3xl border border-white/20 bg-gradient-to-b from-[#1e1b4b]/95 to-[#0f172a]/95 backdrop-blur-xl p-6 sm:p-8 shadow-2xl space-y-6"
+                >
+                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                        <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 font-black text-xs">
+                                PreExam!
+                            </span>
+                            <span className="text-xs font-extrabold text-white/80">อนุกรม ก.พ. • โหมด {totalQuestions} ข้อ</span>
+                        </div>
+                        <span className="text-[11px] font-bold text-amber-300">preexam.online</span>
+                    </div>
+
                     <div className="text-center space-y-2">
                         <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 flex items-center justify-center text-slate-950 shadow-xl">
                             <Trophy size={34} />
@@ -816,7 +871,16 @@ export default function NumberSeriesGame({
                         ))}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-center gap-3">
+                    <div data-no-capture="true" className="flex flex-wrap items-center justify-center gap-3">
+                        <button
+                            type="button"
+                            disabled={capturing}
+                            onClick={() => handleCaptureShareCard(podiumCaptureRef, `preexam-series-rank-${humanRank}.png`)}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-3 text-sm font-black shadow-lg cursor-pointer disabled:opacity-60"
+                        >
+                            <Camera size={16} />
+                            <span>{capturing ? 'กำลังแคป...' : 'แคปผลคะแนนลงกลุ่ม'}</span>
+                        </button>
                         <button
                             type="button"
                             onClick={() => startGameWithLimit(selectedLimit)}
@@ -870,7 +934,18 @@ export default function NumberSeriesGame({
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs sm:text-sm font-bold">
+                <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm font-bold">
+                    <button
+                        type="button"
+                        disabled={capturing}
+                        onClick={() => handleCaptureShareCard(puzzleCaptureRef, `preexam-series-q${qIndex + 1}.png`)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:brightness-105 text-slate-950 px-3 py-1.5 text-xs font-black shadow cursor-pointer disabled:opacity-60"
+                        title="แคปภาพโจทย์ข้อนี้พร้อมวิธีคิดเพื่อโพสลงกลุ่ม"
+                    >
+                        <Camera size={14} />
+                        <span className="hidden sm:inline">{capturing ? 'กำลังแคป...' : 'แคปโพสลงกลุ่ม'}</span>
+                        <span className="sm:hidden">แคป</span>
+                    </button>
                     <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5">
                         <Timer size={14} className="text-sky-300" />
                         <span>{elapsedSec}s</span>
@@ -900,8 +975,35 @@ export default function NumberSeriesGame({
                         </div>
                     )}
 
-                    {/* Multi-row Sequence Calculator Card */}
-                    <div className="relative rounded-3xl border border-white/20 bg-white/10 backdrop-blur-xl p-4 sm:p-6 shadow-2xl space-y-5 overflow-hidden">
+                    {/* Multi-row Sequence Calculator Card (Screenshot-Ready Share Card) */}
+                    <div
+                        ref={puzzleCaptureRef}
+                        className="relative rounded-3xl border border-white/25 bg-gradient-to-b from-[#1e1b4b]/95 via-[#171a3f]/95 to-[#0f172a]/95 backdrop-blur-xl p-4 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)] space-y-5 overflow-hidden"
+                    >
+                        {/* Branded Studio Header Strip for Clean Screenshots */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+                            <div className="flex items-center gap-2">
+                                <span className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 font-black text-xs shadow">
+                                    PreExam!
+                                </span>
+                                <span className="text-xs sm:text-sm font-black text-white">
+                                    โจทย์อนุกรม ก.พ. • ข้อที่ {qIndex + 1}/{totalQuestions}
+                                </span>
+                                {currentQ?.isFraction && (
+                                    <span className="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[10px] font-black">
+                                        เศษส่วน
+                                    </span>
+                                )}
+                                {jumpStep > 1 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/40 text-amber-200 text-[10px] font-black">
+                                        สลับ {jumpStep} ชุด
+                                    </span>
+                                )}
+                            </div>
+                            <span className="text-[11px] font-extrabold text-amber-300/90">
+                                preexam.online
+                            </span>
+                        </div>
                         {/* Correct Answer Celebration Overlay */}
                         {celebrateBurst && (
                             <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -1249,8 +1351,8 @@ export default function NumberSeriesGame({
                             </div>
                         </div>
 
-                        {/* Mobile-Friendly Calculator Quick Bar */}
-                        <div className="rounded-2xl border border-white/15 bg-slate-950/50 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                        {/* Mobile-Friendly Calculator Quick Bar (hidden when capturing PNG) */}
+                        <div data-no-capture="true" className="rounded-2xl border border-white/15 bg-slate-950/50 p-2.5 flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {['+', '-', '*', '/', '(', ')'].map((op) => (
                                     <button
@@ -1302,6 +1404,12 @@ export default function NumberSeriesGame({
                                     </button>
                                 ))}
                             </div>
+                        </div>
+
+                        {/* Clean Watermark Footer for Screenshots */}
+                        <div className="pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-white/60 font-semibold">
+                            <span>ฝึกทำอนุกรม ก.พ. พร้อมเครื่องคิดเลข &amp; แข่งบอท</span>
+                            <span className="text-emerald-300 font-bold">preexam.online/arcade/number-series</span>
                         </div>
                     </div>
                 </div>
