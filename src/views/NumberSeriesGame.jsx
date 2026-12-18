@@ -159,6 +159,60 @@ function formatNumDisplay(n) {
     return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
 }
 
+// Parse fraction step like "+5/+7", "+2/*2", "+2//2", "3+5/5+7"
+function parseFractionStepExpression(rawInput) {
+    const raw = String(rawInput || '')
+        .replace(/×/g, '*')
+        .replace(/÷/g, '/')
+        .replace(/,/g, '')
+        .trim();
+    if (!raw) return null;
+
+    // Find the separator '/' between numerator step and denominator step
+    // Handle cases like "+2//2" (num="+2", den="/2") or "+5/+7" (num="+5", den="+7")
+    const slashIdx = raw.indexOf('/');
+    if (slashIdx <= 0 || slashIdx >= raw.length - 1) return null;
+    const numPart = raw.slice(0, slashIdx).trim();
+    const denPart = raw.slice(slashIdx + 1).trim();
+
+    const numStep = parseStepExpression(numPart);
+    const denStep = parseStepExpression(denPart);
+    if (!numStep || !denStep) return null;
+
+    return {
+        isFractionStep: true,
+        numStep,
+        denStep,
+        display: `${numStep.display}/${denStep.display}`,
+    };
+}
+
+function applyFractionStep(prevFrac, parsedFracStep) {
+    if (!prevFrac || !parsedFracStep?.isFractionStep) return null;
+    const nextNum = applyStepToPrev(prevFrac.num, parsedFracStep.numStep);
+    const nextDen = applyStepToPrev(prevFrac.den, parsedFracStep.denStep);
+    if (nextNum === null || nextDen === null || nextDen === 0) return null;
+    return { num: nextNum, den: nextDen, display: `${formatNumDisplay(nextNum)}/${formatNumDisplay(nextDen)}` };
+}
+
+function isFractionStepValidForPair(prevFrac, targetFrac, parsedFracStep) {
+    if (!prevFrac || !targetFrac || !parsedFracStep?.isFractionStep) return false;
+    return (
+        isStepValidForPair(prevFrac.num, targetFrac.num, parsedFracStep.numStep) &&
+        isStepValidForPair(prevFrac.den, targetFrac.den, parsedFracStep.denStep)
+    );
+}
+
+function parseFractionValue(rawInput) {
+    const cleaned = String(rawInput || '').trim().replace(/,/g, '');
+    const m = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return null;
+    const num = Number(m[1]);
+    const den = Number(m[2]);
+    if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) return null;
+    return { num, den, value: num / den, display: `${formatNumDisplay(num)}/${formatNumDisplay(den)}` };
+}
+
 export default function NumberSeriesGame({
     mapId = 'series-10',
     roster = null,
@@ -180,6 +234,9 @@ export default function NumberSeriesGame({
     const [row2Inputs, setRow2Inputs] = useState([]);
     const [row2Parsed, setRow2Parsed] = useState([]);
     const [row2Status, setRow2Status] = useState([]); // null | 'correct' | 'wrong'
+
+    // Jump step for alternating / skipping series: 1 = adjacent, 2 = skip 1 (A/B), 3 = skip 2 (A/B/C)
+    const [jumpStep, setJumpStep] = useState(1);
 
     // Extra scratch/difference rows (Row 3 and Row 4)
     const [visibleExtraRows, setVisibleExtraRows] = useState(0); // 0, 1 (Row 3), or 2 (Row 3 + Row 4)
@@ -264,6 +321,7 @@ export default function NumberSeriesGame({
         setRow2Inputs(Array(len).fill(''));
         setRow2Parsed(Array(len).fill(null));
         setRow2Status(Array(len).fill(null));
+        setJumpStep(1);
         setVisibleExtraRows(0);
         setRow3Inputs(Array(Math.max(1, len - 1)).fill(''));
         setRow3Status(Array(Math.max(1, len - 1)).fill(null));
@@ -400,19 +458,55 @@ export default function NumberSeriesGame({
         }, 900);
     };
 
+    const handleChangeJumpStep = (nextJump) => {
+        if (!currentQ || questionLocked || nextJump === jumpStep) return;
+        const len = currentQ.sequence.length;
+        setJumpStep(nextJump);
+        setRow2Inputs(Array(len).fill(''));
+        setRow2Parsed(Array(len).fill(null));
+        setRow2Status(Array(len).fill(null));
+        setFocusedCell({ row: 2, idx: 0 });
+    };
+
     // Confirm/evaluate a specific cell (Row 2, 3, 4, or '?' answer)
     const confirmCell = (row, idx, overrideValue = null) => {
         if (!currentQ || questionLocked) return;
 
         if (row === 2) {
             const raw = overrideValue !== null ? overrideValue : row2Inputs[idx];
-            const parsed = parseStepExpression(raw);
-            if (!parsed) return;
+            const targetIdx = idx + jumpStep;
+            if (targetIdx > currentQ.sequence.length) return; // beyond '?'
+            const isTargetAnswer = targetIdx === currentQ.sequence.length;
 
-            const prevNum = currentQ.sequence[idx];
-            const isLastStep = idx === currentQ.sequence.length - 1;
-            const targetNum = isLastStep ? currentQ.answer : currentQ.sequence[idx + 1];
-            const valid = isStepValidForPair(prevNum, targetNum, parsed);
+            let parsed = null;
+            let valid = false;
+            let autoAns = null;
+
+            if (currentQ.isFraction && currentQ.fractions) {
+                parsed = parseFractionStepExpression(raw);
+                if (!parsed) return;
+                const prevFrac = currentQ.fractions[idx];
+                const targetFrac = isTargetAnswer ? currentQ.answerFraction : currentQ.fractions[targetIdx];
+                valid = isFractionStepValidForPair(prevFrac, targetFrac, parsed);
+                if (isTargetAnswer && !answerInput.trim()) {
+                    autoAns = applyFractionStep(prevFrac, parsed);
+                }
+            } else {
+                parsed = parseStepExpression(raw);
+                if (!parsed) return;
+                const prevNum = currentQ.sequence[idx];
+                const targetNum = isTargetAnswer ? currentQ.answer : currentQ.sequence[targetIdx];
+                valid = isStepValidForPair(prevNum, targetNum, parsed);
+                if (isTargetAnswer && !answerInput.trim()) {
+                    const computedNum = applyStepToPrev(prevNum, parsed);
+                    if (computedNum !== null) {
+                        autoAns = {
+                            value: computedNum,
+                            display: formatNumDisplay(computedNum),
+                        };
+                    }
+                }
+            }
 
             const nextInputs = [...row2Inputs];
             nextInputs[idx] = parsed.display;
@@ -425,30 +519,33 @@ export default function NumberSeriesGame({
             setRow2Parsed(nextParsed);
             setRow2Status(nextStatus);
 
-            // If last step was just filled and '?' is empty, auto-compute '?'
-            let nextAnsInput = answerInput;
+            // If step pointing to '?' was just filled and '?' is empty, auto-compute '?'
             let nextAnsStatus = answerStatus;
-            if (isLastStep && !answerInput.trim()) {
-                const computedAns = applyStepToPrev(prevNum, parsed);
-                if (computedAns !== null) {
-                    nextAnsInput = formatNumDisplay(computedAns);
-                    nextAnsStatus = Math.abs(computedAns - currentQ.answer) < 1e-4 ? 'correct' : 'wrong';
-                    setAnswerInput(nextAnsInput);
-                    setAnswerStatus(nextAnsStatus);
-                }
+            if (autoAns) {
+                const isAnsCorrect = currentQ.isFraction && currentQ.answerFraction
+                    ? Math.abs(autoAns.num - currentQ.answerFraction.num) < 1e-4 &&
+                      Math.abs(autoAns.den - currentQ.answerFraction.den) < 1e-4
+                    : Math.abs(autoAns.value - currentQ.answer) < 1e-4;
+                nextAnsStatus = isAnsCorrect ? 'correct' : 'wrong';
+                setAnswerInput(autoAns.display);
+                setAnswerStatus(nextAnsStatus);
             }
 
-            // Auto-advance if all Row 2 boxes AND '?' are filled
-            const allRow2Done = nextStatus.every((s) => s !== null);
+            // Auto-advance if all active Row 2 boxes (where idx + jumpStep <= seq.length) AND '?' are filled
+            const activeIndices = currentQ.sequence
+                .map((_, i) => i)
+                .filter((i) => i + jumpStep <= currentQ.sequence.length);
+            const allRow2Done = activeIndices.every((i) => nextStatus[i] !== null);
             if (allRow2Done && nextAnsStatus !== null) {
-                const greens = nextStatus.filter((s) => s === 'correct').length;
+                const greens = activeIndices.filter((i) => nextStatus[i] === 'correct').length;
                 advanceToNextQuestion(nextAnsStatus, greens);
                 return;
             }
 
-            // Move focus to next empty box in Row 2 or '?'
-            if (idx + 1 < currentQ.sequence.length) {
-                const nextRef = inputRefs.current[`2-${idx + 1}`];
+            // Move focus to next active box in Row 2 or '?'
+            const nextActive = activeIndices.find((i) => i > idx && nextStatus[i] === null);
+            if (nextActive !== undefined) {
+                const nextRef = inputRefs.current[`2-${nextActive}`];
                 if (nextRef) nextRef.focus();
             } else {
                 const ansRef = inputRefs.current['1-ans'];
@@ -497,10 +594,24 @@ export default function NumberSeriesGame({
 
         if (row === 1) {
             const raw = overrideValue !== null ? overrideValue : answerInput;
-            const val = evalSafeArithmetic(raw);
-            if (val === null) return;
-            const isCorrect = Math.abs(val - currentQ.answer) < 1e-4;
-            const formatted = formatNumDisplay(val);
+            let isCorrect = false;
+            let formatted = '';
+
+            if (currentQ.isFraction && currentQ.answerFraction) {
+                const frac = parseFractionValue(raw);
+                if (!frac) return;
+                formatted = frac.display;
+                isCorrect =
+                    (Math.abs(frac.num - currentQ.answerFraction.num) < 1e-4 &&
+                        Math.abs(frac.den - currentQ.answerFraction.den) < 1e-4) ||
+                    Math.abs(frac.value - currentQ.answer) < 1e-4;
+            } else {
+                const val = evalSafeArithmetic(raw);
+                if (val === null) return;
+                formatted = formatNumDisplay(val);
+                isCorrect = Math.abs(val - currentQ.answer) < 1e-4;
+            }
+
             setAnswerInput(formatted);
             setAnswerStatus(isCorrect ? 'correct' : 'wrong');
 
@@ -788,9 +899,35 @@ export default function NumberSeriesGame({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-white/80 flex items-center gap-1.5">
                                 <Sparkles size={14} className="text-amber-300" />
-                                <span>ใส่ความถี่ในแถวที่ 2 (+, -, *, / ได้เหมือนเครื่องคิดเลข) แล้วกด Enter หรือ ✓</span>
+                                <span>
+                                    {currentQ?.isFraction
+                                        ? 'อนุกรมเศษส่วน: ใส่ความถี่แบบ เศษ/ส่วน (เช่น +5/+7 หรือ +2/*2)'
+                                        : 'ใส่ความถี่ในแถวที่ 2 (+, -, *, / ได้เหมือนเครื่องคิดเลข) แล้วกด Enter หรือ ✓'}
+                                </span>
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {/* Skip / Alternating Series Selector */}
+                                <div className="inline-flex rounded-xl bg-slate-950/50 border border-white/15 p-0.5">
+                                    {[
+                                        { j: 1, label: 'ติดกัน' },
+                                        { j: 2, label: 'ข้าม 1 ช่อง' },
+                                        { j: 3, label: 'ข้าม 2 ช่อง' },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.j}
+                                            type="button"
+                                            disabled={questionLocked}
+                                            onClick={() => handleChangeJumpStep(opt.j)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                                                jumpStep === opt.j
+                                                    ? 'bg-amber-400 text-slate-950 shadow'
+                                                    : 'text-white/75 hover:text-white'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
                                 {visibleExtraRows < 2 && (
                                     <button
                                         type="button"
@@ -818,10 +955,10 @@ export default function NumberSeriesGame({
                         <div className="overflow-x-auto pb-2">
                             <div className="min-w-max space-y-3">
                                 {/* ROW 1: Question Sequence + '?' Box */}
-                                <div className="flex items-center gap-2 sm:gap-3">
+                                <div className="flex items-center gap-2 sm:gap-3 pt-2">
                                     {seq.map((num, idx) => {
-                                        // Box i+1 turns green/red based on row2Status[i-1]
-                                        const incomingStatus = idx > 0 ? row2Status[idx - 1] : null;
+                                        // Box idx turns green/red based on row2Status[idx - jumpStep]
+                                        const incomingStatus = idx >= jumpStep ? row2Status[idx - jumpStep] : null;
                                         const boxBorder =
                                             incomingStatus === 'correct'
                                                 ? 'border-emerald-400 bg-emerald-500/25 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
@@ -829,19 +966,39 @@ export default function NumberSeriesGame({
                                                     ? 'border-rose-400 bg-rose-500/25 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
                                                     : 'border-white/30 bg-white/15';
 
+                                        const groupIdx = idx % jumpStep;
+                                        const groupBadgeColors = ['bg-sky-400 text-slate-950', 'bg-amber-400 text-slate-950', 'bg-fuchsia-400 text-slate-950'];
+                                        const groupNames = ['ชุด A', 'ชุด B', 'ชุด C'];
+                                        const frac = currentQ?.isFraction ? currentQ?.fractions?.[idx] : null;
+
                                         return (
                                             <div
                                                 key={idx}
-                                                className={`w-16 sm:w-20 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center font-black text-lg sm:text-2xl transition-all ${boxBorder}`}
+                                                className={`relative w-16 sm:w-20 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center font-black text-lg sm:text-2xl transition-all ${boxBorder}`}
                                             >
-                                                {currentQ.displaySequence[idx]}
+                                                {jumpStep > 1 && (
+                                                    <span
+                                                        className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow ${groupBadgeColors[groupIdx]}`}
+                                                    >
+                                                        {groupNames[groupIdx]}
+                                                    </span>
+                                                )}
+                                                {frac ? (
+                                                    <div className="flex flex-col items-center leading-none text-sm sm:text-base">
+                                                        <span>{frac.num}</span>
+                                                        <span className="w-8 h-[2px] bg-white/80 my-0.5" />
+                                                        <span>{frac.den}</span>
+                                                    </div>
+                                                ) : (
+                                                    currentQ.displaySequence[idx]
+                                                )}
                                             </div>
                                         );
                                     })}
 
                                     {/* Final '?' Answer Input Box */}
                                     <div
-                                        className={`w-24 sm:w-28 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center px-1.5 transition-all ${
+                                        className={`relative w-24 sm:w-28 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center px-1.5 transition-all ${
                                             answerStatus === 'correct'
                                                 ? 'border-emerald-400 bg-emerald-500/30 shadow-[0_0_18px_rgba(16,185,129,0.5)]'
                                                 : answerStatus === 'wrong'
@@ -849,6 +1006,15 @@ export default function NumberSeriesGame({
                                                     : 'border-amber-300 bg-amber-400/20'
                                         }`}
                                     >
+                                        {jumpStep > 1 && (
+                                            <span
+                                                className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow ${
+                                                    ['bg-sky-400 text-slate-950', 'bg-amber-400 text-slate-950', 'bg-fuchsia-400 text-slate-950'][seq.length % jumpStep]
+                                                }`}
+                                            >
+                                                {['ชุด A', 'ชุด B', 'ชุด C'][seq.length % jumpStep]}
+                                            </span>
+                                        )}
                                         <input
                                             ref={(el) => { inputRefs.current['1-ans'] = el; }}
                                             type="text"
@@ -858,55 +1024,69 @@ export default function NumberSeriesGame({
                                             onFocus={() => setFocusedCell({ row: 1, idx: 0 })}
                                             onChange={(e) => setAnswerInput(e.target.value)}
                                             onKeyDown={(e) => handleKeyDownCell(e, 1, 0)}
-                                            placeholder="?"
-                                            className="w-full bg-transparent text-center font-black text-lg sm:text-2xl text-white placeholder:text-amber-200 focus:outline-none"
+                                            placeholder={currentQ?.isFraction ? 'เศษ/ส่วน' : '?'}
+                                            className="w-full bg-transparent text-center font-black text-base sm:text-xl text-white placeholder:text-amber-200 focus:outline-none"
                                         />
                                     </div>
                                 </div>
 
-                                {/* ROW 2: Primary Frequency / Step Boxes (staggered between Row 1 boxes) */}
-                                <div className="flex items-center gap-2 sm:gap-3 pl-8 sm:pl-10">
+                                {/* ROW 2: Primary Frequency / Step Boxes */}
+                                <div className={`flex items-center gap-2 sm:gap-3 ${jumpStep === 1 ? 'pl-8 sm:pl-10' : ''}`}>
                                     {seq.map((_, idx) => {
                                         const st = row2Status[idx];
+                                        const targetIdx = idx + jumpStep;
+                                        const isActivePair = targetIdx <= seq.length;
                                         const isLast = idx === seq.length - 1;
+                                        const targetLabel = targetIdx === seq.length ? '?' : `#${targetIdx + 1}`;
                                         return (
                                             <div
                                                 key={idx}
-                                                className={`${isLast ? 'w-20 sm:w-24' : 'w-16 sm:w-20'} flex items-center gap-1 rounded-xl border-2 px-1.5 py-1 transition-all ${
-                                                    st === 'correct'
-                                                        ? 'border-emerald-400 bg-emerald-500/20'
-                                                        : st === 'wrong'
-                                                            ? 'border-rose-400 bg-rose-500/20'
-                                                            : focusedCell?.row === 2 && focusedCell?.idx === idx
-                                                                ? 'border-amber-300 bg-white/20'
-                                                                : 'border-white/25 bg-white/10'
+                                                className={`${isLast ? 'w-20 sm:w-24' : 'w-16 sm:w-20'} flex flex-col gap-0.5 transition-all ${
+                                                    !isActivePair ? 'opacity-25 pointer-events-none' : ''
                                                 }`}
                                             >
-                                                <input
-                                                    ref={(el) => { inputRefs.current[`2-${idx}`] = el; }}
-                                                    type="text"
-                                                    inputMode="text"
-                                                    value={row2Inputs[idx] || ''}
-                                                    disabled={questionLocked}
-                                                    onFocus={() => setFocusedCell({ row: 2, idx })}
-                                                    onChange={(e) => {
-                                                        const next = [...row2Inputs];
-                                                        next[idx] = e.target.value;
-                                                        setRow2Inputs(next);
-                                                    }}
-                                                    onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
-                                                    placeholder="+/-/*"
-                                                    className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs sm:text-sm text-white placeholder:text-white/40 focus:outline-none"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => confirmCell(2, idx)}
-                                                    disabled={questionLocked}
-                                                    className="shrink-0 w-5 h-5 rounded-md bg-emerald-500/80 hover:bg-emerald-400 text-slate-950 flex items-center justify-center cursor-pointer"
-                                                    title="คำนวณ / ตรวจค่า"
+                                                {jumpStep > 1 && isActivePair && (
+                                                    <div className="text-[9px] font-black text-center text-white/75">
+                                                        #{idx + 1} → {targetLabel}
+                                                    </div>
+                                                )}
+                                                <div
+                                                    className={`flex items-center gap-1 rounded-xl border-2 px-1.5 py-1 transition-all ${
+                                                        st === 'correct'
+                                                            ? 'border-emerald-400 bg-emerald-500/20'
+                                                            : st === 'wrong'
+                                                                ? 'border-rose-400 bg-rose-500/20'
+                                                                : focusedCell?.row === 2 && focusedCell?.idx === idx
+                                                                    ? 'border-amber-300 bg-white/20'
+                                                                    : 'border-white/25 bg-white/10'
+                                                    }`}
                                                 >
-                                                    <Check size={12} strokeWidth={3} />
-                                                </button>
+                                                    <input
+                                                        ref={(el) => { inputRefs.current[`2-${idx}`] = el; }}
+                                                        type="text"
+                                                        inputMode="text"
+                                                        value={row2Inputs[idx] || ''}
+                                                        disabled={questionLocked || !isActivePair}
+                                                        onFocus={() => setFocusedCell({ row: 2, idx })}
+                                                        onChange={(e) => {
+                                                            const next = [...row2Inputs];
+                                                            next[idx] = e.target.value;
+                                                            setRow2Inputs(next);
+                                                        }}
+                                                        onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
+                                                        placeholder={currentQ?.isFraction ? '+5/+7' : '+/-/*'}
+                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs sm:text-sm text-white placeholder:text-white/40 focus:outline-none"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => confirmCell(2, idx)}
+                                                        disabled={questionLocked || !isActivePair}
+                                                        className="shrink-0 w-5 h-5 rounded-md bg-emerald-500/80 hover:bg-emerald-400 text-slate-950 flex items-center justify-center cursor-pointer"
+                                                        title="คำนวณ / ตรวจค่า"
+                                                    >
+                                                        <Check size={12} strokeWidth={3} />
+                                                    </button>
+                                                </div>
                                             </div>
                                         );
                                     })}

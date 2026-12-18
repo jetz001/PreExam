@@ -3279,11 +3279,18 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
              LIMIT 160`
           ).all();
 
-          const parseNumToken = (raw: string): number | null => {
+          const parseNumOrFraction = (raw: string): { value: number; isFraction: boolean; num?: number; den?: number } | null => {
             const cleaned = String(raw || "").trim().replace(/,/g, "");
+            const fracMatch = cleaned.match(/^(-?\d+)\s*\/\s*(-?\d+)$/);
+            if (fracMatch) {
+              const num = Number(fracMatch[1]);
+              const den = Number(fracMatch[2]);
+              if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) return null;
+              return { value: num / den, isFraction: true, num, den };
+            }
             if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null;
             const n = Number(cleaned);
-            return Number.isFinite(n) ? n : null;
+            return Number.isFinite(n) ? { value: n, isFraction: false } : null;
           };
 
           const parsed: any[] = [];
@@ -3298,11 +3305,17 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if (rawTokens.length < 4 || rawTokens.length > 10) continue;
 
             const nums: number[] = [];
+            const fractions: { num: number; den: number }[] = [];
+            let hasFraction = false;
             let validSeq = true;
             for (const tok of rawTokens) {
-              const n = parseNumToken(tok);
-              if (n === null) { validSeq = false; break; }
-              nums.push(n);
+              const p = parseNumOrFraction(tok);
+              if (!p) { validSeq = false; break; }
+              nums.push(p.value);
+              if (p.isFraction) {
+                hasFraction = true;
+                fractions.push({ num: p.num!, den: p.den! });
+              }
             }
             if (!validSeq) continue;
 
@@ -3317,14 +3330,20 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const correctRaw = Number.isInteger(ansIdx) && ansIdx >= 0 && ansIdx < choices.length
               ? choices[ansIdx]
               : String(row.correct_answer || "");
-            const ansNum = parseNumToken(correctRaw);
-            if (ansNum === null) continue;
+            const ansParsed = parseNumOrFraction(correctRaw);
+            if (!ansParsed) continue;
+
+            const isFractionSeries = hasFraction && fractions.length === nums.length && ansParsed.isFraction;
+            if (hasFraction && !isFractionSeries) continue;
 
             parsed.push({
               id: row.id,
+              isFraction: isFractionSeries,
               sequence: nums,
+              fractions: isFractionSeries ? fractions : undefined,
               displaySequence: rawTokens,
-              answer: ansNum,
+              answer: ansParsed.value,
+              answerFraction: isFractionSeries ? { num: ansParsed.num!, den: ansParsed.den! } : undefined,
               displayAnswer: correctRaw,
               choices,
               explanation: String(row.explanation || "").trim(),
