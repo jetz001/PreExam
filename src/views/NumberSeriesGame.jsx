@@ -163,7 +163,7 @@ function formatNumDisplay(n) {
     return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
 }
 
-// Parse fraction step like "+5/+7", "+2/*2", "+2//2", "3+5/5+7"
+// Parse fraction step like "+5|+7" (stacked boxes) or "+5/+7"
 function parseFractionStepExpression(rawInput) {
     const raw = String(rawInput || '')
         .replace(/×/g, '*')
@@ -172,12 +172,10 @@ function parseFractionStepExpression(rawInput) {
         .trim();
     if (!raw) return null;
 
-    // Find the separator '/' between numerator step and denominator step
-    // Handle cases like "+2//2" (num="+2", den="/2") or "+5/+7" (num="+5", den="+7")
-    const slashIdx = raw.indexOf('/');
-    if (slashIdx <= 0 || slashIdx >= raw.length - 1) return null;
-    const numPart = raw.slice(0, slashIdx).trim();
-    const denPart = raw.slice(slashIdx + 1).trim();
+    const sepIdx = raw.includes('|') ? raw.indexOf('|') : raw.indexOf('/');
+    if (sepIdx <= 0 || sepIdx >= raw.length - 1) return null;
+    const numPart = raw.slice(0, sepIdx).trim();
+    const denPart = raw.slice(sepIdx + 1).trim();
 
     const numStep = parseStepExpression(numPart);
     const denStep = parseStepExpression(denPart);
@@ -187,7 +185,7 @@ function parseFractionStepExpression(rawInput) {
         isFractionStep: true,
         numStep,
         denStep,
-        display: `${numStep.display}/${denStep.display}`,
+        display: `${numStep.display}|${denStep.display}`,
     };
 }
 
@@ -196,7 +194,11 @@ function applyFractionStep(prevFrac, parsedFracStep) {
     const nextNum = applyStepToPrev(prevFrac.num, parsedFracStep.numStep);
     const nextDen = applyStepToPrev(prevFrac.den, parsedFracStep.denStep);
     if (nextNum === null || nextDen === null || nextDen === 0) return null;
-    return { num: nextNum, den: nextDen, display: `${formatNumDisplay(nextNum)}/${formatNumDisplay(nextDen)}` };
+    return {
+        num: nextNum,
+        den: nextDen,
+        display: `${formatNumDisplay(nextNum)}|${formatNumDisplay(nextDen)}`,
+    };
 }
 
 function isFractionStepValidForPair(prevFrac, targetFrac, parsedFracStep) {
@@ -209,12 +211,24 @@ function isFractionStepValidForPair(prevFrac, targetFrac, parsedFracStep) {
 
 function parseFractionValue(rawInput) {
     const cleaned = String(rawInput || '').trim().replace(/,/g, '');
-    const m = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)$/);
+    const m = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*[|/]\s*(-?\d+(?:\.\d+)?)$/);
     if (!m) return null;
     const num = Number(m[1]);
     const den = Number(m[2]);
     if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) return null;
-    return { num, den, value: num / den, display: `${formatNumDisplay(num)}/${formatNumDisplay(den)}` };
+    return {
+        num,
+        den,
+        value: num / den,
+        display: `${formatNumDisplay(num)}|${formatNumDisplay(den)}`,
+    };
+}
+
+function splitFractionPair(val) {
+    const str = String(val || '');
+    const idx = str.indexOf('|');
+    if (idx === -1) return [str, ''];
+    return [str.slice(0, idx), str.slice(idx + 1)];
 }
 
 export default function NumberSeriesGame({
@@ -677,7 +691,7 @@ export default function NumberSeriesGame({
     // Mobile calculator quick-key insertion
     const handleQuickCalcKey = (token) => {
         if (!focusedCell || questionLocked) return;
-        const { row, idx } = focusedCell;
+        const { row, idx, part } = focusedCell;
 
         const updateVal = (current, setter) => {
             if (token === 'BACK') {
@@ -689,7 +703,15 @@ export default function NumberSeriesGame({
             }
         };
 
-        if (row === 2) {
+        if (row === 2 && currentQ?.isFraction) {
+            const [topVal, botVal] = splitFractionPair(row2Inputs[idx] || '');
+            const targetPart = part === 'den' ? 'den' : 'num';
+            updateVal(targetPart === 'num' ? topVal : botVal, (v) => {
+                const next = [...row2Inputs];
+                next[idx] = targetPart === 'num' ? `${v}|${botVal}` : `${topVal}|${v}`;
+                setRow2Inputs(next);
+            });
+        } else if (row === 2) {
             updateVal(row2Inputs[idx] || '', (v) => {
                 const next = [...row2Inputs];
                 next[idx] = v;
@@ -706,6 +728,12 @@ export default function NumberSeriesGame({
                 const next = [...row4Inputs];
                 next[idx] = v;
                 setRow4Inputs(next);
+            });
+        } else if (row === 1 && currentQ?.isFraction) {
+            const [topVal, botVal] = splitFractionPair(answerInput || '');
+            const targetPart = part === 'den' ? 'den' : 'num';
+            updateVal(targetPart === 'num' ? topVal : botVal, (v) => {
+                setAnswerInput(targetPart === 'num' ? `${v}|${botVal}` : `${topVal}|${v}`);
             });
         } else if (row === 1) {
             updateVal(answerInput || '', setAnswerInput);
@@ -1061,7 +1089,7 @@ export default function NumberSeriesGame({
                                 <Sparkles size={14} className="text-amber-300" />
                                 <span>
                                     {currentQ?.isFraction
-                                        ? 'อนุกรมเศษส่วน: ใส่ความถี่แบบ เศษ/ส่วน (เช่น +5/+7 หรือ +2/*2)'
+                                        ? 'อนุกรมเศษส่วน: ใส่ความถี่ตัวเศษด้านบน และตัวส่วนด้านล่าง แล้วกด Enter หรือ ✓'
                                         : 'ใส่ความถี่ในแถวที่ 2 (+, -, *, / ได้เหมือนเครื่องคิดเลข) แล้วกด Enter หรือ ✓'}
                                 </span>
                             </span>
@@ -1120,7 +1148,7 @@ export default function NumberSeriesGame({
                             const totalGridW = seq.length * colPitch + ansBoxW;
                             const stepBoxW = 72;
                             const laneCount = jumpStep;
-                            const laneH = jumpStep === 1 ? 46 : 54;
+                            const laneH = currentQ?.isFraction ? 70 : (jumpStep === 1 ? 46 : 54);
                             const connectorsAreaH = 20 + laneCount * laneH;
                             const getBoxCenterX = (i) =>
                                 i >= seq.length
@@ -1198,18 +1226,58 @@ export default function NumberSeriesGame({
                                                 {groupNames[seq.length % jumpStep]}
                                             </span>
                                         )}
-                                        <input
-                                            ref={(el) => { inputRefs.current['1-ans'] = el; }}
-                                            type="text"
-                                            inputMode="text"
-                                            value={answerInput}
-                                            disabled={questionLocked}
-                                            onFocus={() => setFocusedCell({ row: 1, idx: 0 })}
-                                            onChange={(e) => setAnswerInput(e.target.value)}
-                                            onKeyDown={(e) => handleKeyDownCell(e, 1, 0)}
-                                            placeholder={currentQ?.isFraction ? 'เศษ/ส่วน' : '?'}
-                                            className="w-full bg-transparent text-center font-black text-base sm:text-xl text-white placeholder:text-amber-200 focus:outline-none"
-                                        />
+                                        {currentQ?.isFraction ? (() => {
+                                            const [ansTop, ansBot] = splitFractionPair(answerInput);
+                                            return (
+                                                <div className="flex flex-col items-center w-full">
+                                                    <input
+                                                        ref={(el) => { inputRefs.current['1-ans'] = el; }}
+                                                        type="text"
+                                                        inputMode="text"
+                                                        value={ansTop}
+                                                        disabled={questionLocked}
+                                                        onFocus={() => setFocusedCell({ row: 1, idx: 0, part: 'num' })}
+                                                        onChange={(e) => setAnswerInput(`${e.target.value}|${ansBot}`)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                const botEl = inputRefs.current['1-ans-den'];
+                                                                if (botEl && !ansBot.trim()) botEl.focus();
+                                                                else confirmCell(1, 0);
+                                                            }
+                                                        }}
+                                                        placeholder="?"
+                                                        className="w-full bg-transparent text-center font-black text-xs sm:text-sm text-white placeholder:text-amber-200 focus:outline-none leading-tight"
+                                                    />
+                                                    <span className="w-9 h-[2px] bg-white/80 my-0.5" />
+                                                    <input
+                                                        ref={(el) => { inputRefs.current['1-ans-den'] = el; }}
+                                                        type="text"
+                                                        inputMode="text"
+                                                        value={ansBot}
+                                                        disabled={questionLocked}
+                                                        onFocus={() => setFocusedCell({ row: 1, idx: 0, part: 'den' })}
+                                                        onChange={(e) => setAnswerInput(`${ansTop}|${e.target.value}`)}
+                                                        onKeyDown={(e) => handleKeyDownCell(e, 1, 0)}
+                                                        placeholder="?"
+                                                        className="w-full bg-transparent text-center font-black text-xs sm:text-sm text-white placeholder:text-amber-200 focus:outline-none leading-tight"
+                                                    />
+                                                </div>
+                                            );
+                                        })() : (
+                                            <input
+                                                ref={(el) => { inputRefs.current['1-ans'] = el; }}
+                                                type="text"
+                                                inputMode="text"
+                                                value={answerInput}
+                                                disabled={questionLocked}
+                                                onFocus={() => setFocusedCell({ row: 1, idx: 0 })}
+                                                onChange={(e) => setAnswerInput(e.target.value)}
+                                                onKeyDown={(e) => handleKeyDownCell(e, 1, 0)}
+                                                placeholder="?"
+                                                className="w-full bg-transparent text-center font-black text-base sm:text-xl text-white placeholder:text-amber-200 focus:outline-none"
+                                            />
+                                        )}
                                     </div>
                                 </div>
 
@@ -1291,21 +1359,67 @@ export default function NumberSeriesGame({
                                                                     : 'border-white/30'
                                                     }`}
                                                 >
-                                                    <input
-                                                        ref={(el) => { inputRefs.current[`2-${idx}`] = el; }}
-                                                        type="text"
-                                                        inputMode="text"
-                                                        value={row2Inputs[idx] || ''}
-                                                        disabled={questionLocked}
-                                                        onFocus={() => setFocusedCell({ row: 2, idx })}
-                                                        onChange={(e) => {
-                                                            const next = [...row2Inputs];
-                                                            next[idx] = e.target.value;
-                                                            setRow2Inputs(next);
-                                                        }}
-                                                        onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
-                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs text-white focus:outline-none"
-                                                    />
+                                                    {currentQ?.isFraction ? (() => {
+                                                        const [topVal, botVal] = splitFractionPair(row2Inputs[idx] || '');
+                                                        return (
+                                                            <div className="flex-1 min-w-0 flex flex-col items-center">
+                                                                <input
+                                                                    ref={(el) => { inputRefs.current[`2-${idx}`] = el; }}
+                                                                    type="text"
+                                                                    inputMode="text"
+                                                                    value={topVal}
+                                                                    disabled={questionLocked}
+                                                                    onFocus={() => setFocusedCell({ row: 2, idx, part: 'num' })}
+                                                                    onChange={(e) => {
+                                                                        const next = [...row2Inputs];
+                                                                        next[idx] = `${e.target.value}|${botVal}`;
+                                                                        setRow2Inputs(next);
+                                                                    }}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter') {
+                                                                            e.preventDefault();
+                                                                            const botEl = inputRefs.current[`2-${idx}-den`];
+                                                                            if (botEl && !botVal.trim()) botEl.focus();
+                                                                            else confirmCell(2, idx);
+                                                                        }
+                                                                    }}
+                                                                    className="w-full min-w-0 bg-transparent text-center font-extrabold text-[11px] text-white focus:outline-none leading-tight"
+                                                                />
+                                                                <span className="w-8 h-[1.5px] bg-white/50 my-0.5" />
+                                                                <input
+                                                                    ref={(el) => { inputRefs.current[`2-${idx}-den`] = el; }}
+                                                                    type="text"
+                                                                    inputMode="text"
+                                                                    value={botVal}
+                                                                    disabled={questionLocked}
+                                                                    onFocus={() => setFocusedCell({ row: 2, idx, part: 'den' })}
+                                                                    onChange={(e) => {
+                                                                        const next = [...row2Inputs];
+                                                                        next[idx] = `${topVal}|${e.target.value}`;
+                                                                        setRow2Inputs(next);
+                                                                    }}
+                                                                    onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
+                                                                    className="w-full min-w-0 bg-transparent text-center font-extrabold text-[11px] text-white focus:outline-none leading-tight"
+                                                                />
+                                                            </div>
+                                                        );
+                                                    })() : (
+                                                        <input
+                                                            ref={(el) => { inputRefs.current[`2-${idx}`] = el; }}
+                                                            type="text"
+                                                            inputMode="text"
+                                                            value={row2Inputs[idx] || ''}
+                                                            disabled={questionLocked}
+                                                            onFocus={() => setFocusedCell({ row: 2, idx })}
+                                                            onChange={(e) => {
+                                                                const next = [...row2Inputs];
+                                                                next[idx] = e.target.value;
+                                                                setRow2Inputs(next);
+                                                            }}
+                                                            onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
+                                                            className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs text-white focus:outline-none"
+                                                        />
+                                                    )}
                                                     <button
                                                         type="button"
                                                         onClick={() => confirmCell(2, idx)}
