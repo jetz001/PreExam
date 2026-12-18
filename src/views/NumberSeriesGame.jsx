@@ -1110,13 +1110,36 @@ export default function NumberSeriesGame({
                             </div>
                         </div>
 
-                        {/* Horizontal Scrollable Pyramid Grid */}
+                        {/* Horizontal Scrollable Pyramid Grid with Centered Skip-Step Connectors */}
+                        {(() => {
+                            const boxW = seq.length >= 7 ? 58 : 66;
+                            const gap = seq.length >= 7 ? 8 : 10;
+                            const colPitch = boxW + gap;
+                            const ansBoxW = seq.length >= 7 ? 68 : 78;
+                            const totalGridW = seq.length * colPitch + ansBoxW;
+                            const stepBoxW = 72;
+                            const laneCount = jumpStep;
+                            const laneH = jumpStep === 1 ? 46 : 54;
+                            const connectorsAreaH = 20 + laneCount * laneH;
+                            const getBoxCenterX = (i) =>
+                                i >= seq.length
+                                    ? seq.length * colPitch + ansBoxW / 2
+                                    : i * colPitch + boxW / 2;
+                            const groupColors = ['#38bdf8', '#fbbf24', '#e879f9'];
+                            const groupBadgeColors = ['bg-sky-400 text-slate-950', 'bg-amber-400 text-slate-950', 'bg-fuchsia-400 text-slate-950'];
+                            const groupNames = ['ชุด A', 'ชุด B', 'ชุด C'];
+
+                            return (
                         <div className="overflow-x-auto pb-2">
-                            <div className="min-w-max space-y-3">
+                            <style>{`
+                                @keyframes nsDashFlow {
+                                    to { stroke-dashoffset: -22; }
+                                }
+                            `}</style>
+                            <div style={{ width: `${totalGridW}px` }} className="mx-auto space-y-0">
                                 {/* ROW 1: Question Sequence + '?' Box */}
-                                <div className="flex items-center gap-2 sm:gap-3 pt-2">
+                                <div className="flex items-center pt-2" style={{ gap: `${gap}px` }}>
                                     {seq.map((num, idx) => {
-                                        // Box idx turns green/red based on row2Status[idx - jumpStep]
                                         const incomingStatus = idx >= jumpStep ? row2Status[idx - jumpStep] : null;
                                         const boxBorder =
                                             incomingStatus === 'correct'
@@ -1126,26 +1149,25 @@ export default function NumberSeriesGame({
                                                     : 'border-white/30 bg-white/15';
 
                                         const groupIdx = idx % jumpStep;
-                                        const groupBadgeColors = ['bg-sky-400 text-slate-950', 'bg-amber-400 text-slate-950', 'bg-fuchsia-400 text-slate-950'];
-                                        const groupNames = ['ชุด A', 'ชุด B', 'ชุด C'];
                                         const frac = currentQ?.isFraction ? currentQ?.fractions?.[idx] : null;
 
                                         return (
                                             <div
                                                 key={idx}
-                                                className={`relative w-16 sm:w-20 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center font-black text-lg sm:text-2xl transition-all ${boxBorder}`}
+                                                style={{ width: `${boxW}px` }}
+                                                className={`relative shrink-0 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center font-black text-base sm:text-xl transition-all ${boxBorder}`}
                                             >
                                                 {jumpStep > 1 && (
                                                     <span
-                                                        className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow ${groupBadgeColors[groupIdx]}`}
+                                                        className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow whitespace-nowrap ${groupBadgeColors[groupIdx]}`}
                                                     >
                                                         {groupNames[groupIdx]}
                                                     </span>
                                                 )}
                                                 {frac ? (
-                                                    <div className="flex flex-col items-center leading-none text-sm sm:text-base">
+                                                    <div className="flex flex-col items-center leading-none text-xs sm:text-sm">
                                                         <span>{frac.num}</span>
-                                                        <span className="w-8 h-[2px] bg-white/80 my-0.5" />
+                                                        <span className="w-7 h-[2px] bg-white/80 my-0.5" />
                                                         <span>{frac.den}</span>
                                                     </div>
                                                 ) : (
@@ -1157,7 +1179,8 @@ export default function NumberSeriesGame({
 
                                     {/* Final '?' Answer Input Box */}
                                     <div
-                                        className={`relative w-24 sm:w-28 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center px-1.5 transition-all ${
+                                        style={{ width: `${ansBoxW}px` }}
+                                        className={`relative shrink-0 h-14 sm:h-16 rounded-2xl border-2 flex items-center justify-center px-1.5 transition-all ${
                                             answerStatus === 'correct'
                                                 ? 'border-emerald-400 bg-emerald-500/30 shadow-[0_0_18px_rgba(16,185,129,0.5)]'
                                                 : answerStatus === 'wrong'
@@ -1167,11 +1190,11 @@ export default function NumberSeriesGame({
                                     >
                                         {jumpStep > 1 && (
                                             <span
-                                                className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow ${
-                                                    ['bg-sky-400 text-slate-950', 'bg-amber-400 text-slate-950', 'bg-fuchsia-400 text-slate-950'][seq.length % jumpStep]
+                                                className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow whitespace-nowrap ${
+                                                    groupBadgeColors[seq.length % jumpStep]
                                                 }`}
                                             >
-                                                {['ชุด A', 'ชุด B', 'ชุด C'][seq.length % jumpStep]}
+                                                {groupNames[seq.length % jumpStep]}
                                             </span>
                                         )}
                                         <input
@@ -1189,35 +1212,82 @@ export default function NumberSeriesGame({
                                     </div>
                                 </div>
 
-                                {/* ROW 2: Primary Frequency / Step Boxes */}
-                                <div className={`flex items-center gap-2 sm:gap-3 ${jumpStep === 1 ? 'pl-8 sm:pl-10' : ''}`}>
+                                {/* ROW 2: Centered Frequency / Step Boxes + Animated SVG Connecting Arcs */}
+                                <div className="relative" style={{ width: `${totalGridW}px`, height: `${connectorsAreaH}px` }}>
+                                    <svg
+                                        width={totalGridW}
+                                        height={connectorsAreaH}
+                                        className="absolute inset-0 pointer-events-none overflow-visible"
+                                    >
+                                        {seq.map((_, idx) => {
+                                            const targetIdx = idx + jumpStep;
+                                            if (targetIdx > seq.length) return null;
+                                            const x1 = getBoxCenterX(idx);
+                                            const x2 = getBoxCenterX(targetIdx);
+                                            const xm = (x1 + x2) / 2;
+                                            const laneIdx = jumpStep === 1 ? 0 : idx % jumpStep;
+                                            const ym = 20 + laneIdx * laneH + 17;
+                                            const st = row2Status[idx];
+                                            const strokeColor =
+                                                st === 'correct'
+                                                    ? '#34d399'
+                                                    : st === 'wrong'
+                                                        ? '#fb7185'
+                                                        : groupColors[idx % jumpStep];
+                                            const isFocused = focusedCell?.row === 2 && focusedCell?.idx === idx;
+
+                                            return (
+                                                <g key={`arc-${idx}`} opacity={st || isFocused ? 0.95 : 0.65}>
+                                                    <path
+                                                        d={`M ${x1} 2 Q ${x1} ${ym}, ${xm} ${ym} Q ${x2} ${ym}, ${x2} 2`}
+                                                        fill="none"
+                                                        stroke={strokeColor}
+                                                        strokeWidth={isFocused ? 2.6 : 2}
+                                                        strokeDasharray="6 5"
+                                                        style={{ animation: 'nsDashFlow 1.2s linear infinite' }}
+                                                    />
+                                                    <circle cx={x1} cy={3} r={3} fill={strokeColor} />
+                                                    <circle cx={x2} cy={3} r={3} fill={strokeColor} />
+                                                </g>
+                                            );
+                                        })}
+                                    </svg>
+
                                     {seq.map((_, idx) => {
-                                        const st = row2Status[idx];
                                         const targetIdx = idx + jumpStep;
-                                        const isActivePair = targetIdx <= seq.length;
-                                        const isLast = idx === seq.length - 1;
+                                        if (targetIdx > seq.length) return null;
+                                        const x1 = getBoxCenterX(idx);
+                                        const x2 = getBoxCenterX(targetIdx);
+                                        const xm = (x1 + x2) / 2;
+                                        const laneIdx = jumpStep === 1 ? 0 : idx % jumpStep;
+                                        const topY = 18 + laneIdx * laneH;
+                                        const st = row2Status[idx];
                                         const targetLabel = targetIdx === seq.length ? '?' : `#${targetIdx + 1}`;
+
                                         return (
                                             <div
                                                 key={idx}
-                                                className={`${isLast ? 'w-20 sm:w-24' : 'w-16 sm:w-20'} flex flex-col gap-0.5 transition-all ${
-                                                    !isActivePair ? 'opacity-25 pointer-events-none' : ''
-                                                }`}
+                                                style={{
+                                                    left: `${xm - stepBoxW / 2}px`,
+                                                    top: `${topY}px`,
+                                                    width: `${stepBoxW}px`,
+                                                }}
+                                                className="absolute z-10 flex flex-col items-center"
                                             >
-                                                {jumpStep > 1 && isActivePair && (
-                                                    <div className="text-[9px] font-black text-center text-white/75">
-                                                        #{idx + 1} → {targetLabel}
-                                                    </div>
+                                                {jumpStep > 1 && (
+                                                    <span className="text-[9px] font-black leading-none mb-0.5 px-1.5 py-0.5 rounded bg-slate-950/90 text-white/85 border border-white/15">
+                                                        #{idx + 1}→{targetLabel}
+                                                    </span>
                                                 )}
                                                 <div
-                                                    className={`flex items-center gap-1 rounded-xl border-2 px-1.5 py-1 transition-all ${
+                                                    className={`w-full flex items-center gap-1 rounded-xl border-2 px-1.5 py-1 bg-slate-950/90 shadow-lg transition-all ${
                                                         st === 'correct'
-                                                            ? 'border-emerald-400 bg-emerald-500/20'
+                                                            ? 'border-emerald-400 bg-emerald-950/90'
                                                             : st === 'wrong'
-                                                                ? 'border-rose-400 bg-rose-500/20'
+                                                                ? 'border-rose-400 bg-rose-950/90'
                                                                 : focusedCell?.row === 2 && focusedCell?.idx === idx
-                                                                    ? 'border-amber-300 bg-white/20'
-                                                                    : 'border-white/25 bg-white/10'
+                                                                    ? 'border-amber-300'
+                                                                    : 'border-white/30'
                                                     }`}
                                                 >
                                                     <input
@@ -1225,7 +1295,7 @@ export default function NumberSeriesGame({
                                                         type="text"
                                                         inputMode="text"
                                                         value={row2Inputs[idx] || ''}
-                                                        disabled={questionLocked || !isActivePair}
+                                                        disabled={questionLocked}
                                                         onFocus={() => setFocusedCell({ row: 2, idx })}
                                                         onChange={(e) => {
                                                             const next = [...row2Inputs];
@@ -1234,13 +1304,13 @@ export default function NumberSeriesGame({
                                                         }}
                                                         onKeyDown={(e) => handleKeyDownCell(e, 2, idx)}
                                                         placeholder={currentQ?.isFraction ? '+5/+7' : '+/-/*'}
-                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs sm:text-sm text-white placeholder:text-white/40 focus:outline-none"
+                                                        className="w-full min-w-0 bg-transparent text-center font-extrabold text-xs text-white placeholder:text-white/40 focus:outline-none"
                                                     />
                                                     <button
                                                         type="button"
                                                         onClick={() => confirmCell(2, idx)}
-                                                        disabled={questionLocked || !isActivePair}
-                                                        className="shrink-0 w-5 h-5 rounded-md bg-emerald-500/80 hover:bg-emerald-400 text-slate-950 flex items-center justify-center cursor-pointer"
+                                                        disabled={questionLocked}
+                                                        className="shrink-0 w-5 h-5 rounded-md bg-emerald-500/85 hover:bg-emerald-400 text-slate-950 flex items-center justify-center cursor-pointer"
                                                         title="คำนวณ / ตรวจค่า"
                                                     >
                                                         <Check size={12} strokeWidth={3} />
@@ -1350,6 +1420,8 @@ export default function NumberSeriesGame({
                                 )}
                             </div>
                         </div>
+                            );
+                        })()}
 
                         {/* Mobile-Friendly Calculator Quick Bar (hidden when capturing PNG) */}
                         <div data-no-capture="true" className="rounded-2xl border border-white/15 bg-slate-950/50 p-2.5 flex flex-wrap items-center justify-between gap-2">
