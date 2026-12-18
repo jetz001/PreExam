@@ -260,6 +260,7 @@ export default function NumberSeriesGame({
     const [qStartTime, setQStartTime] = useState(Date.now());
     const [questionLocked, setQuestionLocked] = useState(false);
     const [feedbackBanner, setFeedbackBanner] = useState(null);
+    const [celebrateBurst, setCelebrateBurst] = useState(null); // { score: number, answer: string } | null
     const [scoreSubmitted, setScoreSubmitted] = useState(false);
 
     // Competitors (Human + AI Bots or Room Roster)
@@ -331,6 +332,7 @@ export default function NumberSeriesGame({
         setAnswerStatus(null);
         setQuestionLocked(false);
         setFeedbackBanner(null);
+        setCelebrateBurst(null);
         setQStartTime(Date.now());
         setFocusedCell({ row: 2, idx: 0 });
     };
@@ -436,18 +438,22 @@ export default function NumberSeriesGame({
         setPlayerScore((s) => s + gained);
         if (finalAnsStatus === 'correct') {
             setCorrectCount((c) => c + 1);
+            setCelebrateBurst({ score: gained, answer: currentQ.displayAnswer });
             setFeedbackBanner({
                 type: 'correct',
                 text: `ถูกต้อง! +${gained} คะแนน (${currentQ.displayAnswer})`,
             });
         } else {
+            setCelebrateBurst(null);
             setFeedbackBanner({
                 type: 'wrong',
                 text: `คำตอบที่ถูกคือ ${currentQ.displayAnswer}${gained > 0 ? ` (+${gained} คะแนนความถี่)` : ''}`,
             });
         }
 
+        const delayMs = finalAnsStatus === 'correct' ? 1450 : 1000;
         setTimeout(() => {
+            setCelebrateBurst(null);
             const nextIdx = qIndex + 1;
             if (nextIdx >= questions.length) {
                 setPhase('finished');
@@ -455,7 +461,7 @@ export default function NumberSeriesGame({
                 setQIndex(nextIdx);
                 resetBoardForQuestion(questions[nextIdx]);
             }
-        }, 900);
+        }, delayMs);
     };
 
     const handleChangeJumpStep = (nextJump) => {
@@ -895,7 +901,58 @@ export default function NumberSeriesGame({
                     )}
 
                     {/* Multi-row Sequence Calculator Card */}
-                    <div className="rounded-3xl border border-white/20 bg-white/10 backdrop-blur-xl p-4 sm:p-6 shadow-2xl space-y-5">
+                    <div className="relative rounded-3xl border border-white/20 bg-white/10 backdrop-blur-xl p-4 sm:p-6 shadow-2xl space-y-5 overflow-hidden">
+                        {/* Correct Answer Celebration Overlay */}
+                        {celebrateBurst && (
+                            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+                                <style>{`
+                                    @keyframes nsPopIn {
+                                        0% { opacity: 0; transform: scale(0.55) translateY(16px); }
+                                        45% { opacity: 1; transform: scale(1.1) translateY(-6px); }
+                                        100% { opacity: 1; transform: scale(1) translateY(-10px); }
+                                    }
+                                    @keyframes nsBurst {
+                                        0% { opacity: 1; transform: translate(0, 0) scale(0.5) rotate(0deg); }
+                                        100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(1.25) rotate(var(--rot)); }
+                                    }
+                                `}</style>
+                                <div className="absolute inset-0 bg-emerald-500/15 animate-pulse" />
+                                {[
+                                    { tx: '-110px', ty: '-75px', rot: '-25deg', col: '#34d399' },
+                                    { tx: '115px', ty: '-70px', rot: '30deg', col: '#fbbf24' },
+                                    { tx: '-130px', ty: '25px', rot: '-40deg', col: '#38bdf8' },
+                                    { tx: '130px', ty: '30px', rot: '45deg', col: '#f472b6' },
+                                    { tx: '-60px', ty: '-105px', rot: '15deg', col: '#fde047' },
+                                    { tx: '65px', ty: '-100px', rot: '-18deg', col: '#a7f3d0' },
+                                    { tx: '-85px', ty: '75px', rot: '35deg', col: '#fde047' },
+                                    { tx: '85px', ty: '75px', rot: '-35deg', col: '#34d399' },
+                                ].map((p, pi) => (
+                                    <span
+                                        key={pi}
+                                        style={{
+                                            '--tx': p.tx,
+                                            '--ty': p.ty,
+                                            '--rot': p.rot,
+                                            backgroundColor: p.col,
+                                            animation: 'nsBurst 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                                        }}
+                                        className="absolute w-3.5 h-3.5 rounded-sm shadow-lg"
+                                    />
+                                ))}
+                                <div
+                                    style={{ animation: 'nsPopIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
+                                    className="relative flex flex-col items-center gap-1 rounded-3xl border-2 border-emerald-300 bg-slate-950/90 px-7 py-4 shadow-[0_0_40px_rgba(16,185,129,0.65)]"
+                                >
+                                    <div className="flex items-center gap-2 text-emerald-300 font-black text-xl sm:text-2xl">
+                                        <CheckCircle2 size={26} />
+                                        <span>ถูกต้อง! {celebrateBurst.answer}</span>
+                                    </div>
+                                    <div className="text-amber-300 font-black text-base sm:text-lg">
+                                        +{celebrateBurst.score} คะแนน ✨
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-white/80 flex items-center gap-1.5">
                                 <Sparkles size={14} className="text-amber-300" />
