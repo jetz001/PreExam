@@ -6374,12 +6374,42 @@ function extractJobEducation(item: any) {
 }
 
 const THAIJOB_MSOCIETY_AGENCIES = [
-    { alias: "m-society", agency: "สำนักงานปลัดกระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
-    { alias: "dsdw", agency: "กรมพัฒนาสังคมและสวัสดิการ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
-    { alias: "dcy", agency: "กรมกิจการเด็กและเยาวชน", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
-    { alias: "dwf", agency: "กรมกิจการสตรีและสถาบันครอบครัว", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
-    { alias: "dop", agency: "กรมกิจการผู้สูงอายุ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
-    { alias: "dep", agency: "กรมส่งเสริมและพัฒนาคุณภาพชีวิตคนพิการ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    {
+        alias: "m-society",
+        agency: "สำนักงานปลัดกระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/054.png",
+    },
+    {
+        alias: "dsdw",
+        agency: "กรมพัฒนาสังคมและสวัสดิการ",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/058.png",
+    },
+    {
+        alias: "dcy",
+        agency: "กรมกิจการเด็กและเยาวชน",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/055.png",
+    },
+    {
+        alias: "dwf",
+        agency: "กรมกิจการสตรีและสถาบันครอบครัว",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/057.png",
+    },
+    {
+        alias: "dop",
+        agency: "กรมกิจการผู้สูงอายุ",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/056.png",
+    },
+    {
+        alias: "dep",
+        agency: "กรมส่งเสริมและพัฒนาคุณภาพชีวิตคนพิการ",
+        ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์",
+        agency_logo: "https://job.ocsc.go.th/content/accreditation/departments/059.png",
+    },
 ];
 
 const THAI_MONTH_FULL_TO_ABBR: Array<[RegExp, string]> = [
@@ -6475,8 +6505,9 @@ async function scrapeThaiJobMSociety(
                 const title = rawText.replace(/\s*\(?\s*เปิดรับสมัครวันที่[\s\S]*$/, "").trim() || rawText;
                 const posInfo = inferThaiJobPositionType(title);
 
-                // Best-effort: fetch announcement PDF link from the detail page
+                // Best-effort: fetch announcement PDF link & banner image from the detail page
                 let announcementPdf = "";
+                let imageUrl = "";
                 try {
                     const detailRes = await fetch(externalLink, { headers: uaHeaders, redirect: "follow" });
                     if (detailRes.ok) {
@@ -6486,6 +6517,12 @@ async function scrapeThaiJobMSociety(
                             announcementPdf = pdfMatch[1].startsWith("http")
                                 ? pdfMatch[1]
                                 : new URL(pdfMatch[1], externalLink).toString();
+                        }
+                        const slideMatch = detailHtml.match(/src=["']([^"']*slide-one\.(?:jpg|jpeg|png)[^"']*)["']/i);
+                        if (slideMatch && slideMatch[1]) {
+                            imageUrl = slideMatch[1].startsWith("http")
+                                ? slideMatch[1]
+                                : new URL(slideMatch[1], externalLink).toString();
                         }
                     }
                 } catch {}
@@ -6513,7 +6550,8 @@ async function scrapeThaiJobMSociety(
                         organization: entry.agency,
                         position_type: posInfo.position_type,
                         job_category_id: posInfo.job_category_id,
-                        agency_logo: "",
+                        agency_logo: entry.agency_logo,
+                        image_url: imageUrl,
                         location: "",
                         vacancy_count: "",
                         source: "thaijob_msociety",
