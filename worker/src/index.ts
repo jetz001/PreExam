@@ -6373,6 +6373,168 @@ function extractJobEducation(item: any) {
     };
 }
 
+const THAIJOB_MSOCIETY_AGENCIES = [
+    { alias: "m-society", agency: "สำนักงานปลัดกระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    { alias: "dsdw", agency: "กรมพัฒนาสังคมและสวัสดิการ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    { alias: "dcy", agency: "กรมกิจการเด็กและเยาวชน", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    { alias: "dwf", agency: "กรมกิจการสตรีและสถาบันครอบครัว", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    { alias: "dop", agency: "กรมกิจการผู้สูงอายุ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+    { alias: "dep", agency: "กรมส่งเสริมและพัฒนาคุณภาพชีวิตคนพิการ", ministry: "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์" },
+];
+
+const THAI_MONTH_FULL_TO_ABBR: Array<[RegExp, string]> = [
+    [/มกราคม/g, "ม.ค."],
+    [/กุมภาพันธ์/g, "ก.พ."],
+    [/มีนาคม/g, "มี.ค."],
+    [/เมษายน/g, "เม.ย."],
+    [/พฤษภาคม/g, "พ.ค."],
+    [/มิถุนายน/g, "มิ.ย."],
+    [/กรกฎาคม/g, "ก.ค."],
+    [/สิงหาคม/g, "ส.ค."],
+    [/กันยายน/g, "ก.ย."],
+    [/ตุลาคม/g, "ต.ค."],
+    [/พฤศจิกายน/g, "พ.ย."],
+    [/ธันวาคม/g, "ธ.ค."],
+];
+
+function normalizeThaiJobDate(raw: string): string {
+    const thaiDigits = "๐๑๒๓๔๕๖๗๘๙";
+    let out = String(raw || "")
+        .replace(/[๐-๙]/g, (ch) => String(thaiDigits.indexOf(ch)))
+        .replace(/\s+/g, " ")
+        .trim();
+    for (const [pattern, abbr] of THAI_MONTH_FULL_TO_ABBR) {
+        out = out.replace(pattern, abbr);
+    }
+    return out;
+}
+
+function inferThaiJobPositionType(title: string): { position_type: string; job_category_id: number } {
+    if (/พนักงานราชการ/.test(title)) {
+        return { position_type: "พนักงานราชการ", job_category_id: 2 };
+    }
+    if (/ข้าราชการ|สอบแข่งขันเพื่อบรรจุ|คัดเลือกเพื่อบรรจุ/.test(title)) {
+        return { position_type: "ข้าราชการพลเรือน", job_category_id: 1 };
+    }
+    if (/ลูกจ้างชั่วคราว/.test(title)) {
+        return { position_type: "ลูกจ้างชั่วคราว", job_category_id: 99 };
+    }
+    return { position_type: "อื่นๆ", job_category_id: 99 };
+}
+
+async function scrapeThaiJobMSociety(
+    existingMap: Map<string, any>,
+    uaHeaders: Record<string, string>,
+    addLog: (msg: string) => void
+): Promise<any[]> {
+    const foundDocs: any[] = [];
+    const now = new Date();
+
+    for (const entry of THAIJOB_MSOCIETY_AGENCIES) {
+        const landingUrl = `https://${entry.alias}.thaijobjob.com/landing/landing.php?CompanyAlias=${entry.alias}&aroundType=3`;
+        try {
+            const res = await fetch(landingUrl, { headers: uaHeaders, redirect: "follow" });
+            if (!res.ok) {
+                addLog(`[Warning] ThaiJob ${entry.alias} returned ${res.status}.`);
+                continue;
+            }
+            const html = await res.text();
+            const anchorRegex = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+            let match: RegExpExecArray | null;
+            let agencyAdded = 0;
+
+            while ((match = anchorRegex.exec(html)) !== null) {
+                const rawHref = match[1].trim();
+                const rawText = match[2]
+                    .replace(/<[^>]+>/g, " ")
+                    .replace(/&nbsp;/gi, " ")
+                    .replace(/\s+/g, " ")
+                    .trim();
+
+                if (!/รับสมัคร/.test(rawText) || !rawHref || rawHref.startsWith("javascript")) continue;
+
+                const externalLink = rawHref.startsWith("http")
+                    ? rawHref
+                    : new URL(rawHref, `https://${entry.alias}.thaijobjob.com/`).toString();
+
+                const dateMatch = rawText.match(/เปิดรับสมัครวันที่\s*([^-–)]+?)\s*[-–]\s*([^)]+)\)/);
+                const appStart = dateMatch ? normalizeThaiJobDate(dateMatch[1]) : "";
+                const appEnd = dateMatch ? normalizeThaiJobDate(dateMatch[2]) : "";
+
+                // Only ingest currently open announcements so we don't backfill old closed rounds
+                if (appEnd) {
+                    const endDate = parseThaiDeadline(appEnd);
+                    if (endDate && endDate < now) continue;
+                } else {
+                    continue;
+                }
+
+                if (existingMap.has(externalLink)) continue;
+                existingMap.set(externalLink, { external_link: externalLink });
+
+                const title = rawText.replace(/\s*\(?\s*เปิดรับสมัครวันที่[\s\S]*$/, "").trim() || rawText;
+                const posInfo = inferThaiJobPositionType(title);
+
+                // Best-effort: fetch announcement PDF link from the detail page
+                let announcementPdf = "";
+                try {
+                    const detailRes = await fetch(externalLink, { headers: uaHeaders, redirect: "follow" });
+                    if (detailRes.ok) {
+                        const detailHtml = await detailRes.text();
+                        const pdfMatch = detailHtml.match(/href=["']([^"']*\.pdf[^"']*)["']/i);
+                        if (pdfMatch && pdfMatch[1]) {
+                            announcementPdf = pdfMatch[1].startsWith("http")
+                                ? pdfMatch[1]
+                                : new URL(pdfMatch[1], externalLink).toString();
+                        }
+                    }
+                } catch {}
+
+                agencyAdded++;
+                foundDocs.push({
+                    id: crypto.randomUUID(),
+                    title,
+                    content: `${entry.agency} เปิดรับสมัคร: ${title}\nช่วงเวลารับสมัคร: ${appStart} - ${appEnd}\nดูรายละเอียดและสมัครได้ที่ ${externalLink}`,
+                    category: "งานราชการ",
+                    agency: entry.agency,
+                    author: "ระบบอัตโนมัติ (ThaiJob พม.)",
+                    external_link: externalLink,
+                    status: "published",
+                    application_start: appStart,
+                    application_end: appEnd,
+                    education_levels: "",
+                    education_requirement: "ตามประกาศ",
+                    accepted_majors: "",
+                    requires_license: 0,
+                    license_name: "",
+                    metadata: {
+                        ministry: entry.ministry,
+                        department: entry.agency,
+                        organization: entry.agency,
+                        position_type: posInfo.position_type,
+                        job_category_id: posInfo.job_category_id,
+                        agency_logo: "",
+                        location: "",
+                        vacancy_count: "",
+                        source: "thaijob_msociety",
+                        thaijob_alias: entry.alias,
+                        announcement_pdf: announcementPdf,
+                    },
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                });
+            }
+            if (agencyAdded > 0) {
+                addLog(`[ThaiJob พม.] ${entry.alias} (${entry.agency}) -> ${agencyAdded} new active job(s).`);
+            }
+        } catch (err) {
+            addLog(`[Warning] ThaiJob ${entry.alias} scrape failed: ${String(err)}`);
+        }
+    }
+
+    return foundDocs;
+}
+
 async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     const addLog = logFn || ((msg: string) => console.log(msg));
     const uaHeaders = {
@@ -6381,7 +6543,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
 
     try {
         const { results } = await env.DB.prepare(
-            "SELECT external_link, education_levels, education_requirement, requires_license, metadata FROM news WHERE author = 'ระบบอัตโนมัติ (OCSC)'"
+            "SELECT external_link, education_levels, education_requirement, requires_license, metadata FROM news WHERE external_link IS NOT NULL AND external_link != ''"
         ).all();
         const existingMap = new Map<string, any>();
         for (const j of (results || []) as any[]) {
@@ -6544,6 +6706,14 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
         } else {
             addLog(`[Warning] OCSC Press Releases API returned ${prRes.status}.`);
         }
+
+        // 3) Scrape ThaiJob subdomains for กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์ (พม.)
+        addLog('[Network] Fetching ThaiJob announcements for พม. agencies...');
+        const mSocietyDocs = await scrapeThaiJobMSociety(existingMap, uaHeaders, addLog);
+        if (mSocietyDocs.length > 0) {
+            newDocs.push(...mSocietyDocs);
+        }
+        addLog(`[ThaiJob พม.] Completed scan of ${THAIJOB_MSOCIETY_AGENCIES.length} agencies -> ${mSocietyDocs.length} new.`);
 
         if (updateEduOps.length > 0) {
             addLog(`[System] Backfilling education & position_type for ${updateEduOps.length} existing jobs...`);
