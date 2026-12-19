@@ -271,6 +271,29 @@ const Home = () => {
         .discovery-bar {
           animation: btnSlide 0.55s 0.9s both;
         }
+
+        /* Mobile GPU relief: avoid stacking heavy backdrop-filter & blur passes over live WebGL */
+        @media (max-width: 767px) {
+          .hero-emblem-glow {
+            filter: none;
+            animation: none;
+            opacity: 0.65;
+          }
+          .hero-emblem-shell,
+          .mode-icon-3d {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+          }
+          .hero-emblem-shell {
+            background: rgba(255, 255, 255, 0.14);
+            animation: none;
+          }
+          .discovery-bar {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            background: rgba(30, 11, 75, 0.72) !important;
+          }
+        }
       `}</style>
 
       {/* ROOT */}

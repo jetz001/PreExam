@@ -225,6 +225,11 @@ export function createPreExamAuroraBg(container) {
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const isMobile =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
+
   const canvas = document.createElement('canvas');
   canvas.style.position = 'absolute';
   canvas.style.inset = '0';
@@ -240,7 +245,7 @@ export function createPreExamAuroraBg(container) {
       antialias: false,
       depth: false,
       stencil: false,
-      powerPreference: 'high-performance',
+      powerPreference: isMobile ? 'low-power' : 'default',
     }) ||
     canvas.getContext('experimental-webgl');
 
@@ -250,8 +255,12 @@ export function createPreExamAuroraBg(container) {
     return { destroy: () => {}, setHoverMode: () => {} };
   }
 
+  const fragmentSource = isMobile
+    ? FRAGMENT_SHADER.replace('precision highp float;', 'precision mediump float;')
+    : FRAGMENT_SHADER;
+
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
   if (!vs || !fs) {
     if (vs) gl.deleteShader(vs);
     if (fs) gl.deleteShader(fs);
@@ -289,9 +298,10 @@ export function createPreExamAuroraBg(container) {
   const uAccentColor = gl.getUniformLocation(program, 'u_accentColor');
   const uAccentMix = gl.getUniformLocation(program, 'u_accentMix');
 
-  // Resize with capped DPR (super crisp + low GPU fill-rate for buttery 60fps)
+  // Resize with capped DPR (on mobile, soft aurora looks identical at ~0.55x resolution with ~8x less GPU work)
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const rawDpr = window.devicePixelRatio || 1;
+    const dpr = isMobile ? Math.min(rawDpr, 0.55) : Math.min(rawDpr, 1.25);
     const w = Math.max(1, Math.floor((container.clientWidth || window.innerWidth) * dpr));
     const h = Math.max(1, Math.floor((container.clientHeight || window.innerHeight) * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -311,20 +321,53 @@ export function createPreExamAuroraBg(container) {
   let smoothAccentMix = 0.0;
 
   function onPointerMove(e) {
+    if (isMobile) return;
     targetMouse.x = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2.0;
     targetMouse.y = -(e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2.0;
   }
 
-  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  if (!isMobile) {
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+  }
   window.addEventListener('resize', resize, { passive: true });
 
   let rafId = 0;
   let destroyed = false;
+  let isInView = true;
   let lastTime = performance.now();
+  let lastDrawTime = 0;
   let elapsed = 4.5; // Start at an already-lush wave phase
+  const minFrameMs = isMobile ? 33 : 0; // ~30fps on mobile for cool battery & silky scroll
+
+  function shouldAnimate() {
+    return !destroyed && !reducedMotion && !document.hidden && isInView;
+  }
+
+  function startLoop() {
+    if (shouldAnimate() && !rafId) {
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
 
   function frame(now) {
     if (destroyed) return;
+    rafId = 0;
+
+    if (minFrameMs > 0 && lastDrawTime > 0 && now - lastDrawTime < minFrameMs) {
+      if (shouldAnimate()) {
+        rafId = requestAnimationFrame(frame);
+      }
+      return;
+    }
+    lastDrawTime = now;
 
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
@@ -350,20 +393,28 @@ export function createPreExamAuroraBg(container) {
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    if (!reducedMotion) {
+    if (shouldAnimate()) {
       rafId = requestAnimationFrame(frame);
     }
   }
 
   function onVisibilityChange() {
-    if (destroyed || reducedMotion) return;
-    if (document.hidden) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    } else if (!rafId) {
-      lastTime = performance.now();
-      rafId = requestAnimationFrame(frame);
-    }
+    if (document.hidden) stopLoop();
+    else startLoop();
+  }
+
+  // Pause WebGL completely when hero is scrolled out of view
+  let observer = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver(
+      (entries) => {
+        isInView = Boolean(entries[0]?.isIntersecting);
+        if (isInView) startLoop();
+        else stopLoop();
+      },
+      { threshold: 0.01 }
+    );
+    observer.observe(container);
   }
 
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -381,8 +432,14 @@ export function createPreExamAuroraBg(container) {
     },
     destroy() {
       destroyed = true;
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('pointermove', onPointerMove);
+      stopLoop();
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (!isMobile) {
+        window.removeEventListener('pointermove', onPointerMove);
+      }
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibilityChange);
 
