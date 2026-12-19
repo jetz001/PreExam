@@ -4122,14 +4122,22 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
         // /api/public/accreditation/search
         if (url.pathname === "/api/public/accreditation/search" && request.method === "POST") {
             const body = await readJson(request);
+            const levelId = Number(body?.level) || 8;
+            const university = String(body?.university || "").trim();
+            const faculty = String(body?.faculty || "").trim();
+            const degree = String(body?.degree || "").trim();
+            const branch = String(body?.branch || "").trim();
+            const isGov = body?.isGov !== false;
+            const isPrivate = body?.isPrivate !== false;
+
             const basePayload = {
-                isGov: body?.isGov !== false,
-                isPrivate: body?.isPrivate !== false,
-                level: Number(body?.level) || 8,
-                university: String(body?.university || "").trim(),
-                faculty: String(body?.faculty || "").trim(),
-                degree: String(body?.degree || "").trim(),
-                branch: String(body?.branch || "").trim(),
+                isGov,
+                isPrivate,
+                level: levelId,
+                university,
+                faculty,
+                degree,
+                branch,
             };
             const fetchOcsc = async (isLetter: boolean) => {
                 const res = await fetch("https://accreditation.ocsc.go.th/accreditationapi/curriculums/search", {
@@ -4140,29 +4148,79 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 if (!res.ok) {
                     throw new Error(`OCSC API returned ${res.status}`);
                 }
-                const data: any = await res.json();
+                const text = await res.text();
+                if (!text || !text.trim()) return [];
+                const data: any = JSON.parse(text);
                 return Array.isArray(data) ? data : (Array.isArray(data?.value) ? data.value : []);
             };
 
+            const fetchD1Cache = async () => {
+                try {
+                    const clauses: string[] = ["level_id = ?"];
+                    const params: any[] = [levelId];
+                    if (isGov && !isPrivate) {
+                        clauses.push("category = 'รัฐ'");
+                    } else if (!isGov && isPrivate) {
+                        clauses.push("category = 'เอกชน'");
+                    }
+                    if (university) {
+                        clauses.push("university LIKE ?");
+                        params.push(`%${university}%`);
+                    }
+                    if (faculty) {
+                        clauses.push("faculty LIKE ?");
+                        params.push(`%${faculty}%`);
+                    }
+                    if (degree) {
+                        clauses.push("degree LIKE ?");
+                        params.push(`%${degree}%`);
+                    }
+                    if (branch) {
+                        clauses.push("(branch LIKE ? OR degree LIKE ? OR faculty LIKE ? OR accreditation1 LIKE ?)");
+                        params.push(`%${branch}%`, `%${branch}%`, `%${branch}%`, `%${branch}%`);
+                    }
+                    const sql = `SELECT raw_json FROM accreditation_curriculums WHERE ${clauses.join(" AND ")} ORDER BY is_letter DESC, id ASC LIMIT 500`;
+                    const stmt = env.DB.prepare(sql);
+                    const { results } = await (params.length ? stmt.bind(...params) : stmt).all();
+                    return (results || [])
+                        .map((r: any) => {
+                            try { return JSON.parse(r.raw_json); } catch { return null; }
+                        })
+                        .filter(Boolean);
+                } catch {
+                    return [];
+                }
+            };
+
             try {
-                // OCSC API treats isLetter as a status filter (true = officially issued circular letter, false = pending letter).
-                // Query both in parallel by default so approved curriculums are never hidden.
-                const [letterSettled, pendingSettled] = await Promise.allSettled([
-                    fetchOcsc(true),
-                    fetchOcsc(false),
+                // Combine D1 cache (bypasses OCSC's 50-item cap for synced universities like STOU)
+                // with live OCSC results for both isLetter=true (approved) and isLetter=false (pending).
+                const [d1List, letterSettled, pendingSettled] = await Promise.all([
+                    fetchD1Cache(),
+                    fetchOcsc(true).then((v) => ({ ok: true as const, v }), (e) => ({ ok: false as const, e })),
+                    fetchOcsc(false).then((v) => ({ ok: true as const, v }), (e) => ({ ok: false as const, e })),
                 ]);
 
-                if (letterSettled.status === "rejected" && pendingSettled.status === "rejected") {
-                    const msg = String(letterSettled.reason?.message || pendingSettled.reason?.message || "OCSC API error");
+                if (!d1List.length && !letterSettled.ok && !pendingSettled.ok) {
+                    const msg = String(letterSettled.e?.message || pendingSettled.e?.message || "OCSC API error");
                     return json({ success: false, message: msg }, { status: 502 });
                 }
 
-                const letterList = letterSettled.status === "fulfilled" ? letterSettled.value : [];
-                const pendingList = pendingSettled.status === "fulfilled" ? pendingSettled.value : [];
+                const letterList = letterSettled.ok ? letterSettled.v : [];
+                const pendingList = pendingSettled.ok ? pendingSettled.v : [];
 
                 const seenIds = new Set<any>();
                 const merged: any[] = [];
-                for (const item of [...letterList, ...pendingList]) {
+                // Prioritize approved (cert/letterNo) items first
+                const allApproved = [
+                    ...d1List.filter((i: any) => i?.cert || i?.letterNo),
+                    ...letterList,
+                ];
+                const allPending = [
+                    ...d1List.filter((i: any) => !i?.cert && !i?.letterNo),
+                    ...pendingList,
+                ];
+                for (const item of [...allApproved, ...allPending]) {
                     const key = item?.id ?? `${item?.university}|${item?.degree}|${item?.branch}|${item?.letterNo}`;
                     if (seenIds.has(key)) continue;
                     seenIds.add(key);
