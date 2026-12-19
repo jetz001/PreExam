@@ -4122,7 +4122,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
         // /api/public/accreditation/search
         if (url.pathname === "/api/public/accreditation/search" && request.method === "POST") {
             const body = await readJson(request);
-            const payload = {
+            const basePayload = {
                 isGov: body?.isGov !== false,
                 isPrivate: body?.isPrivate !== false,
                 level: Number(body?.level) || 8,
@@ -4130,20 +4130,46 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 faculty: String(body?.faculty || "").trim(),
                 degree: String(body?.degree || "").trim(),
                 branch: String(body?.branch || "").trim(),
-                isLetter: Boolean(body?.isLetter),
             };
-            try {
+            const fetchOcsc = async (isLetter: boolean) => {
                 const res = await fetch("https://accreditation.ocsc.go.th/accreditationapi/curriculums/search", {
                     method: "POST",
                     headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                    body: JSON.stringify(payload),
+                    body: JSON.stringify({ ...basePayload, isLetter }),
                 });
                 if (!res.ok) {
-                    return json({ success: false, message: `OCSC API returned ${res.status}` }, { status: 502 });
+                    throw new Error(`OCSC API returned ${res.status}`);
                 }
                 const data: any = await res.json();
-                const list = Array.isArray(data) ? data : (Array.isArray(data?.value) ? data.value : []);
-                return json({ success: true, data: list, count: data?.Count ?? list.length });
+                return Array.isArray(data) ? data : (Array.isArray(data?.value) ? data.value : []);
+            };
+
+            try {
+                // OCSC API treats isLetter as a status filter (true = officially issued circular letter, false = pending letter).
+                // Query both in parallel by default so approved curriculums are never hidden.
+                const [letterSettled, pendingSettled] = await Promise.allSettled([
+                    fetchOcsc(true),
+                    fetchOcsc(false),
+                ]);
+
+                if (letterSettled.status === "rejected" && pendingSettled.status === "rejected") {
+                    const msg = String(letterSettled.reason?.message || pendingSettled.reason?.message || "OCSC API error");
+                    return json({ success: false, message: msg }, { status: 502 });
+                }
+
+                const letterList = letterSettled.status === "fulfilled" ? letterSettled.value : [];
+                const pendingList = pendingSettled.status === "fulfilled" ? pendingSettled.value : [];
+
+                const seenIds = new Set<any>();
+                const merged: any[] = [];
+                for (const item of [...letterList, ...pendingList]) {
+                    const key = item?.id ?? `${item?.university}|${item?.degree}|${item?.branch}|${item?.letterNo}`;
+                    if (seenIds.has(key)) continue;
+                    seenIds.add(key);
+                    merged.push(item);
+                }
+
+                return json({ success: true, data: merged, count: merged.length });
             } catch (err: any) {
                 return json({ success: false, message: err?.message || "Failed to connect to OCSC API" }, { status: 502 });
             }
