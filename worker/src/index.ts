@@ -3706,12 +3706,37 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                     }
                 }
 
-                const top5 = Array.from(deptMap.values())
-                    .sort((a, b) => {
-                        if (b.count !== a.count) return b.count - a.count;
-                        return new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime();
-                    })
-                    .slice(0, 5);
+                await ensureLandingHeroCardsTable(env.DB);
+                const { results: customJobCards } = await env.DB.prepare(
+                    `SELECT c.*, n.agency AS news_agency, n.metadata AS news_metadata
+                     FROM landing_hero_cards c
+                     LEFT JOIN news n ON c.news_id = n.id
+                     WHERE c.section = 'jobs'
+                     ORDER BY c.is_pinned DESC, c.sort_order ASC, datetime(c.created_at) DESC`
+                ).all();
+
+                const customByDept = new Map<string, any>();
+                for (const card of (customJobCards || []) as any[]) {
+                    let meta: any = {};
+                    if (typeof card.news_metadata === "string") {
+                        try { meta = JSON.parse(card.news_metadata); } catch {}
+                    }
+                    const dept = meta?.department || card.news_agency || "";
+                    if (dept && !customByDept.has(dept)) {
+                        customByDept.set(dept, card);
+                    }
+                }
+
+                const allDepts = Array.from(deptMap.values());
+                // Promote pinned agencies first (even if outside automatic top 5), then sort remaining by vacancy count
+                allDepts.sort((a, b) => {
+                    const pinA = Number(customByDept.get(a.department)?.is_pinned) === 1 ? 1 : 0;
+                    const pinB = Number(customByDept.get(b.department)?.is_pinned) === 1 ? 1 : 0;
+                    if (pinB !== pinA) return pinB - pinA;
+                    if (b.count !== a.count) return b.count - a.count;
+                    return new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime();
+                });
+                const top5 = allDepts.slice(0, 5);
 
                 const { results: portraitRows } = await env.DB.prepare(
                     "SELECT * FROM hero_portraits WHERE is_active = 1 AND (asset_type IS NULL OR asset_type != 'background') ORDER BY sort_order ASC, created_at ASC"
@@ -3720,6 +3745,17 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 const usedIds = new Set<string>();
 
                 const paired = top5.map((ag, idx) => {
+                    const custom = customByDept.get(ag.department);
+                    if (custom) {
+                        return {
+                            ...ag,
+                            portrait_url: custom.portrait_url || null,
+                            portrait_id: null,
+                            bg_image_url: custom.bg_image_url || "",
+                            is_pinned: Number(custom.is_pinned) === 1,
+                            hero_card_id: custom.id,
+                        };
+                    }
                     const text = `${ag.ministry} ${ag.department} ${ag.positionType}`;
                     let match = portraits.find(
                         (p) => !usedIds.has(p.id) && p.ministry_tag && new RegExp(p.ministry_tag, "i").test(text)
@@ -3732,6 +3768,9 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                         ...ag,
                         portrait_url: match?.image_url || null,
                         portrait_id: match?.id || null,
+                        bg_image_url: "",
+                        is_pinned: false,
+                        hero_card_id: null,
                     };
                 });
 
@@ -4098,6 +4137,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
                 data: {
                     general: cards.filter((c: any) => c.section === "general"),
                     scholarship: cards.filter((c: any) => c.section === "scholarship"),
+                    jobs: cards.filter((c: any) => c.section === "jobs"),
                 },
             });
         }
@@ -4331,7 +4371,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             if ("error" in auth) return auth.error;
             await ensureLandingHeroCardsTable(env.DB);
             const body = await readJson(request);
-            const section = body?.section === "scholarship" ? "scholarship" : "general";
+            const section = body?.section === "scholarship" ? "scholarship" : (body?.section === "jobs" ? "jobs" : "general");
             const news_id = String(body?.news_id || "").trim();
             const portrait_url = String(body?.portrait_url || "").trim();
             const bg_image_url = String(body?.bg_image_url || "").trim();
@@ -4368,7 +4408,7 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
 
             const body = await readJson(request);
             const section = body?.section !== undefined
-                ? (body.section === "scholarship" ? "scholarship" : "general")
+                ? (body.section === "scholarship" ? "scholarship" : (body.section === "jobs" ? "jobs" : "general"))
                 : existing.section;
             const news_id = body?.news_id !== undefined ? String(body.news_id).trim() : existing.news_id;
             const portrait_url = body?.portrait_url !== undefined ? String(body.portrait_url).trim() : (existing.portrait_url || "");

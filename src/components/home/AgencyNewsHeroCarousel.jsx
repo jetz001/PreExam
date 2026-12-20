@@ -323,10 +323,26 @@ export default function AgencyNewsHeroCarousel() {
           style={{ scale: cardScale, y: cardY }}
           className="relative overflow-hidden rounded-[28px] border border-slate-200/90 bg-white text-slate-900 shadow-[0_28px_80px_rgba(8,3,28,0.48)] will-change-transform md:min-h-[470px] flex flex-col justify-between"
         >
+          {/* Optional Custom Background Layer from Admin Hero Card Generator */}
+          {current.bg_image_url && (
+            <>
+              <img
+                src={current.bg_image_url}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover z-0"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-r from-white/95 via-white/80 to-white/35"
+              />
+            </>
+          )}
+
           {/* Subtle Top Accent Bar */}
           <div
             aria-hidden="true"
-            className="h-1.5 w-full bg-gradient-to-r from-[#46178f] via-indigo-500 to-amber-400"
+            className="relative z-10 h-1.5 w-full bg-gradient-to-r from-[#46178f] via-indigo-500 to-amber-400"
           />
 
           {/* Top Controls Bar */}

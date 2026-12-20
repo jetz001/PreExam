@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Briefcase,
+  Building2,
   GraduationCap,
   Layers,
   Newspaper,
@@ -10,6 +12,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
@@ -43,9 +46,56 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
     queryFn: adminApi.getLandingHeroCards,
   });
 
-  // Sort latest news first, filtered by selected section
+  // Sort latest news first (or aggregate active agencies when section === 'jobs')
   const sortedNewsOptions = useMemo(() => {
     const q = newsSearch.trim().toLowerCase();
+    if (section === 'jobs') {
+      const deptMap = new Map();
+      for (const item of allNews || []) {
+        if (!item || item.category !== 'งานราชการ' || item.status === 'expired') continue;
+        let meta = item.metadata;
+        if (typeof meta === 'string') {
+          try { meta = JSON.parse(meta); } catch { meta = {}; }
+        }
+        const dept = meta?.department || item.agency || 'ไม่ระบุกรม';
+        const ministry = meta?.ministry || 'ส่วนราชการ';
+        const parsedCount = meta?.vacancy_count ? parseInt(meta.vacancy_count, 10) : 1;
+        const jobCount = !Number.isNaN(parsedCount) && parsedCount > 0 ? parsedCount : 1;
+        const ts = new Date(meta?.published_date || item.created_at || 0).getTime() || 0;
+        const prev = deptMap.get(dept);
+        if (!prev) {
+          deptMap.set(dept, {
+            ...item,
+            title: dept,
+            agency: dept,
+            _ministry: ministry,
+            _vacancyTotal: jobCount,
+            _ts: ts,
+            _appEnd: item.application_end || '',
+          });
+        } else {
+          prev._vacancyTotal += jobCount;
+          if (ts > prev._ts) {
+            prev.id = item.id;
+            prev._ts = ts;
+            if (item.application_end) prev._appEnd = item.application_end;
+          }
+        }
+      }
+      return Array.from(deptMap.values())
+        .filter((item) => {
+          if (!q) return true;
+          return (
+            (item.agency || '').toLowerCase().includes(q) ||
+            (item._ministry || '').toLowerCase().includes(q)
+          );
+        })
+        .sort((a, b) => {
+          if (b._vacancyTotal !== a._vacancyTotal) return b._vacancyTotal - a._vacancyTotal;
+          return b._ts - a._ts;
+        });
+    }
+
     return (allNews || [])
       .filter((item) => item && item.category !== 'งานราชการ')
       .filter((item) => {
@@ -136,6 +186,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
   }, [heroCards, listFilter]);
 
   const isScholarship = section === 'scholarship';
+  const isJobs = section === 'jobs';
 
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 sm:p-6 shadow-sm space-y-6">
@@ -146,7 +197,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
             <span>เจนฮีโร่การ์ดหน้าแรก (Landing Hero Card Generator)</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            สร้างการ์ดซ้อนกันสำหรับเซคชันข่าวทั่วไป (เหลืองสนุก) และข่าวทุน (น้ำเงินความหวัง) พร้อมปักหมุดและเลือกข่าวล่าสุด
+            สร้างการ์ดฮีโร่แบบแมนนวลสำหรับรับสมัครงาน (งานราชการ), ข่าวทั่วไป (เหลืองสนุก) และข่าวทุน (น้ำเงินความหวัง) พร้อมปักหมุดและเลือกภาพพื้นหลัง
           </p>
         </div>
       </div>
@@ -159,12 +210,30 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
               1. เลือกเซคชันที่จะวางการ์ด
             </label>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSection('jobs');
+                  setSelectedNewsId('');
+                  setNewsSearch('');
+                }}
+                className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  section === 'jobs'
+                    ? 'border-violet-500 bg-violet-50 text-violet-900 shadow-sm ring-2 ring-violet-300/50'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Briefcase size={16} className="text-violet-600" />
+                <span>รับสมัครงาน</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   setSection('general');
                   setSelectedNewsId('');
+                  setNewsSearch('');
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'general'
@@ -173,7 +242,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 }`}
               >
                 <Newspaper size={16} className="text-amber-600" />
-                <span>ข่าวทั่วไป (เหลืองสนุก)</span>
+                <span>ข่าวทั่วไป (เหลือง)</span>
               </button>
 
               <button
@@ -181,6 +250,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 onClick={() => {
                   setSection('scholarship');
                   setSelectedNewsId('');
+                  setNewsSearch('');
                 }}
                 className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   section === 'scholarship'
@@ -189,19 +259,21 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 }`}
               >
                 <GraduationCap size={16} className="text-sky-600" />
-                <span>ข่าวทุน (น้ำเงินความหวัง)</span>
+                <span>ข่าวทุน (น้ำเงิน)</span>
               </button>
             </div>
           </div>
 
-          {/* 2. Latest News Picker */}
+          {/* 2. Latest News / Active Agency Picker */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                2. เลือกข่าวใส่การ์ด (เรียงข่าวล่าสุดไว้บนสุด)
+                {isJobs
+                  ? '2. เลือกหน่วยงานที่กำลังเปิดรับสมัคร (เรียงจำนวนอัตราสูงสุด)'
+                  : '2. เลือกข่าวใส่การ์ด (เรียงข่าวล่าสุดไว้บนสุด)'}
               </label>
               <span className="text-[11px] text-slate-500">
-                พบ {sortedNewsOptions.length} ข่าว
+                พบ {sortedNewsOptions.length} {isJobs ? 'หน่วยงาน' : 'ข่าว'}
               </span>
             </div>
 
@@ -211,7 +283,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                 type="text"
                 value={newsSearch}
                 onChange={(e) => setNewsSearch(e.target.value)}
-                placeholder="ค้นหาหัวข้อข่าวล่าสุด..."
+                placeholder={isJobs ? 'ค้นหาชื่อกรมหรือกระทรวง...' : 'ค้นหาหัวข้อข่าวล่าสุด...'}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
               />
             </div>
@@ -223,9 +295,16 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
             >
               {sortedNewsOptions.length === 0 ? (
-                <option value="">ไม่มีข่าวในหมวดนี้</option>
+                <option value="">{isJobs ? 'ไม่มีหน่วยงานที่เปิดรับสมัคร' : 'ไม่มีข่าวในหมวดนี้'}</option>
               ) : (
                 sortedNewsOptions.map((n) => {
+                  if (isJobs) {
+                    return (
+                      <option key={n.id} value={n.id}>
+                        {n.agency} — รับ {n._vacancyTotal} อัตรา{n._appEnd ? ` (ปิด ${n._appEnd})` : ''}
+                      </option>
+                    );
+                  }
                   const dateLabel = n.published_date || n.created_at
                     ? new Date(n.published_date || n.created_at).toLocaleDateString('th-TH', {
                         day: 'numeric',
@@ -352,14 +431,18 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
             <div
               aria-hidden="true"
               className={`absolute inset-x-3 top-2.5 bottom-0 rounded-2xl border ${
-                isScholarship
+                isJobs
+                  ? 'bg-violet-100/80 border-violet-200'
+                  : isScholarship
                   ? 'bg-sky-100/80 border-sky-200'
                   : 'bg-amber-100/80 border-amber-200'
               }`}
             />
             <div
               className={`relative z-10 overflow-hidden rounded-2xl border p-4 shadow-md ${
-                isScholarship
+                isJobs
+                  ? 'bg-white border-violet-300'
+                  : isScholarship
                   ? 'bg-gradient-to-br from-sky-100 via-blue-50 to-indigo-100 border-sky-300'
                   : 'bg-gradient-to-br from-yellow-100 via-amber-50 to-orange-100 border-amber-300'
               }`}
@@ -374,7 +457,9 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                   <div
                     aria-hidden="true"
                     className={`absolute inset-0 ${
-                      isScholarship
+                      isJobs
+                        ? 'bg-gradient-to-r from-white/95 via-white/80 to-white/35'
+                        : isScholarship
                         ? 'bg-gradient-to-r from-sky-50/90 via-blue-50/75 to-sky-100/35'
                         : 'bg-gradient-to-r from-yellow-50/90 via-amber-50/75 to-amber-100/35'
                     }`}
@@ -384,10 +469,14 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
               <div className="relative z-10 flex items-center justify-between gap-2 mb-2">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isScholarship ? 'bg-blue-600 text-white' : 'bg-amber-500 text-white'
+                    isJobs
+                      ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                      : isScholarship
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-amber-500 text-white'
                   }`}
                 >
-                  {isScholarship ? 'ข่าวทุนการศึกษา' : 'ข่าวทั่วไป'}
+                  {isJobs ? 'กำลังเปิดรับสมัคร' : isScholarship ? 'ข่าวทุนการศึกษา' : 'ข่าวทั่วไป'}
                 </span>
                 {pinOnCreate && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-700">
@@ -399,12 +488,25 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
 
               <div className="relative z-10 grid grid-cols-12 items-center gap-3">
                 <div className="col-span-7 space-y-1.5">
+                  {isJobs && activeNews?._ministry && (
+                    <div className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
+                      <Building2 size={12} />
+                      <span>{activeNews._ministry}</span>
+                    </div>
+                  )}
                   <div className="text-sm font-black text-slate-900 line-clamp-2 leading-snug">
-                    {activeNews?.title || 'เลือกข่าวเพื่อดูตัวอย่าง'}
+                    {isJobs ? (activeNews?.agency || 'เลือกหน่วยงานเพื่อดูตัวอย่าง') : (activeNews?.title || 'เลือกข่าวเพื่อดูตัวอย่าง')}
                   </div>
-                  <div className="text-[11px] font-semibold text-slate-600 truncate">
-                    {activeNews?.agency || 'สำนักงาน ก.พ.'}
-                  </div>
+                  {isJobs && activeNews?._vacancyTotal ? (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-black text-amber-700">
+                      <Users size={12} />
+                      <span>รับ {activeNews._vacancyTotal} อัตรา</span>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] font-semibold text-slate-600 truncate">
+                      {activeNews?.agency || 'สำนักงาน ก.พ.'}
+                    </div>
+                  )}
                 </div>
                 <div className="col-span-5 flex justify-center items-end">
                   <TransparentPortraitImg
@@ -428,6 +530,7 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
           <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-1">
             {[
               { key: 'all', label: 'ทั้งหมด' },
+              { key: 'jobs', label: 'รับสมัครงาน' },
               { key: 'general', label: 'ข่าวทั่วไป' },
               { key: 'scholarship', label: 'ข่าวทุน' },
             ].map((tab) => (
@@ -457,11 +560,14 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filteredCards.map((card) => {
               const cardIsSch = card.section === 'scholarship';
+              const cardIsJob = card.section === 'jobs';
               return (
                 <div
                   key={card.id}
                   className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${
-                    cardIsSch
+                    cardIsJob
+                      ? 'bg-violet-50/70 border-violet-200/80'
+                      : cardIsSch
                       ? 'bg-sky-50/70 border-sky-200/80'
                       : 'bg-amber-50/70 border-amber-200/80'
                   }`}
@@ -481,12 +587,14 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                       <div className="flex items-center gap-1.5 mb-0.5">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            cardIsSch
+                            cardIsJob
+                              ? 'bg-violet-600 text-white'
+                              : cardIsSch
                               ? 'bg-blue-600 text-white'
                               : 'bg-amber-500 text-white'
                           }`}
                         >
-                          {cardIsSch ? 'ข่าวทุน' : 'ข่าวทั่วไป'}
+                          {cardIsJob ? 'รับสมัครงาน' : cardIsSch ? 'ข่าวทุน' : 'ข่าวทั่วไป'}
                         </span>
                         {card.is_pinned ? (
                           <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
@@ -496,10 +604,10 @@ export default function LandingHeroCardsPanel({ portraits = [], backgrounds = []
                         ) : null}
                       </div>
                       <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                        {card.news_title || '(ไม่พบข้อมูลข่าว)'}
+                        {cardIsJob ? (card.news_agency || card.news_title || '(ไม่พบข้อมูลหน่วยงาน)') : (card.news_title || '(ไม่พบข้อมูลข่าว)')}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        {card.news_agency || 'สำนักงาน ก.พ.'}
+                        {cardIsJob ? (card.news_title || 'ประกาศรับสมัครงานราชการ') : (card.news_agency || 'สำนักงาน ก.พ.')}
                       </div>
                     </div>
                   </div>
