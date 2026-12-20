@@ -19,60 +19,13 @@ import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
 import LandingHeroCardsPanel from './LandingHeroCardsPanel';
 import { removeStudioBackgroundToBlob } from '../../utils/removePortraitBg';
+import { DEFAULT_BG_PROMPTS, RANDOM_BG_PROMPTS } from '../../utils/heroBgPrompts';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
 
 const DEFAULT_HERO_PROMPT =
   'Ignore previous context and generate a completely fresh standalone image: Full-body studio portrait of a pretty young Thai female office specialist wearing a bright stylish beige, ivory, or soft pastel blazer with crisp white shirt (NOT dark navy blue), warm confident smile, relaxed standing pose, isolated on a pure clean white studio background, soft commercial studio lighting, sharp photorealistic photography';
-
-const DEFAULT_BG_PROMPTS = {
-  jobs:
-    'Wide 16:9 modern architectural hero banner background blending crisp pure white on the left side for clean text readability into soft royal purple, lavender mist, and subtle warm champagne gold light accents on the right, distant minimalist blurred modern government glass office atrium bathed in morning daylight, gentle floating bokeh particles, sleek executive editorial aesthetic, shallow depth of field, ultra-clean composition, NO text, NO letters, NO people',
-  general:
-    'Wide 16:9 cheerful modern hero banner background with soft pastel lemon yellow and warm golden honey gradient waves sweeping smoothly across the frame, generous bright creamy-white negative space on the left side for Thai headline text, playful layered translucent glass geometric circles and gentle sunlit bokeh floating toward the right, airy studio lighting, crisp contemporary editorial graphic design, high resolution, NO text, NO letters, NO people',
-  scholarship:
-    'Wide 16:9 inspiring academic hero banner background blending luminous sky blue and serene powder white negative space on the left into radiant royal blue and cerulean horizon waves on the right, hopeful golden sunrise light rays piercing softly through delicate translucent clouds, subtle floating sparkle dust, calm aspirational atmosphere, crisp modern editorial graphic art, shallow depth of field, NO text, NO letters, NO people',
-};
-
-const RANDOM_BG_PROMPTS = {
-  jobs: [
-    DEFAULT_BG_PROMPTS.jobs,
-    'Wide 16:9 prestigious modern Thai government district skyline softly blurred in the far right distance behind a smooth white-to-lavender mist gradient on the left, subtle violet and gold rim lighting from morning sun, polished calm executive tone, generous clean negative space for typography, high-end commercial banner photography style, NO text, NO letters, NO people',
-    'Wide 16:9 abstract layered frosted glass ribbons in pearl white, soft lilac, and royal violet curving gently across the right side, leaving bright open white-lavender space on the left, warm golden light flares reflecting on smooth translucent edges, clean modern SaaS editorial wallpaper, crisp ultra-detailed render, NO text, NO letters, NO people',
-    'Wide 16:9 sunlit minimalist white marble and glass lobby interior fading softly into airy bokeh, subtle royal purple and amber architectural light streaks sweeping diagonally from upper right, clean open left side for bold dark headline text, confident career-growth atmosphere, photorealistic commercial backdrop, NO text, NO letters, NO people',
-    'Wide 16:9 dreamy pastel violet and silver-white silk wave background with delicate glowing gold dust particles floating gracefully near the right edge, calm balanced lighting with crisp high-contrast bright left zone for readability, modern institutional luxury aesthetic, smooth anti-banded gradient, NO text, NO letters, NO people',
-    'Wide 16:9 aerial softly defocused modern Bangkok business avenue at golden dawn, color-graded with refined royal indigo, soft periwinkle, and warm ivory highlights fading cleanly into white on the left side, inspiring public-service career mood, cinematic depth of field, NO text, NO letters, NO people',
-    'Wide 16:9 refined minimalist paper-cut topographic waves in alabaster white, soft orchid, and muted plum with subtle ambient occlusion shadows and delicate gold foil edge accents, clean spacious left side for text overlay, contemporary civic design language, studio quality lighting, NO text, NO letters, NO people',
-    'Wide 16:9 bright modern coworking atrium with blurred indoor greenery and tall arched windows bathed in soft daylight, tinted delicately with pale lavender and cool white gradient fade on the left for effortless text clarity, welcoming optimistic career mood, NO text, NO letters, NO people',
-    'Wide 16:9 sleek geometric frosted acrylic panels floating gently in soft studio light with royal purple, sky indigo, and warm gold caustic light refractions on the right, pure bright calm area on the left, futuristic yet trustworthy government portal aesthetic, NO text, NO letters, NO people',
-    'Wide 16:9 luminous pastel aurora gradient drifting smoothly from crisp white on the left into soft amethyst, indigo silk, and subtle rose-gold shimmer on the right, serene high-end editorial backdrop with micro-fine texture, ultra-clean uncluttered framing, NO text, NO letters, NO people',
-  ],
-  general: [
-    DEFAULT_BG_PROMPTS.general,
-    'Wide 16:9 sunny buttercup yellow and soft peach-orange abstract paper-cut waves layered softly across the bottom and right edges, generous bright warm-ivory negative space on the left for headline readability, crisp natural sunlight shadows, friendly energetic modern lifestyle illustration, NO text, NO letters, NO people',
-    'Wide 16:9 vibrant warm golden bokeh wallpaper with glowing amber, honey, and cream light orbs gently defocused across the right side while fading into luminous pale yellow on the left, joyful celebratory editorial atmosphere, silky smooth gradients, studio-quality digital art, NO text, NO letters, NO people',
-    'Wide 16:9 bright pastel morning sky with wispy sunlit apricot clouds and soft golden sunbeams radiating gently from the upper right corner, smooth airy cream-yellow fade on the left for crisp typography, uplifting optimistic news banner aesthetic, clean high-resolution render, NO text, NO letters, NO people',
-    'Wide 16:9 playful modern 3D matte geometric spheres, rounded arches, and translucent frosted ribbons in lemon yellow, soft coral, and warm gold arranged loosely on the right side against a clean pale cream background, ample left negative space, friendly Scandinavian editorial style, NO text, NO letters, NO people',
-    'Wide 16:9 sunlit white minimalist desk corner softly out of focus with warm golden morning window-blind shadows cascading across pale yellow wall tones, bright uncluttered left side for headline text, calm informative daily-news atmosphere, editorial lifestyle photography, NO text, NO letters, NO people',
-    'Wide 16:9 soft watercolor wash backdrop blending buttery yellow, warm marigold, and delicate blush cream with subtle fine paper grain texture, brighter wash toward the left side for easy reading, artistic friendly modern magazine cover aesthetic, NO text, NO letters, NO people',
-    'Wide 16:9 shimmering champagne gold and sunlit canary silk fabric ripples floating weightlessly across the right side, softly fading into smooth creamy off-white on the left, radiant cheerful atmosphere with crisp softbox lighting, ultra-clean high-resolution wallpaper, NO text, NO letters, NO people',
-    'Wide 16:9 lively minimalist vector-inspired gradient landscape of rolling pastel amber hills bathed in cheerful morning glow on the lower right, open bright lemon-cream sky across the left and top for Thai headline text, optimistic approachable news banner design, NO text, NO letters, NO people',
-    'Wide 16:9 glowing translucent glass prisms dispersing gentle warm yellow, honey, and soft tangerine caustic light rays across a bright alabaster surface, concentrated on the right with spacious clean negative space on the left, fresh contemporary graphic art, NO text, NO letters, NO people',
-  ],
-  scholarship: [
-    DEFAULT_BG_PROMPTS.scholarship,
-    'Wide 16:9 dreamy international university campus skyline softly blurred on the far right horizon beneath a radiant cerulean-to-ivory sunrise sky, hopeful diagonal morning sunbeams sweeping cleanly across the frame, generous bright cloud-white left side for typography, inspiring global scholarship mood, NO text, NO letters, NO people',
-    'Wide 16:9 luminous azure blue and soft cyan translucent aurora waves drifting smoothly across the right side with tiny ascending golden sparkle particles symbolizing ambition and growth, clean airy ice-white fade on the left for crisp headline legibility, polished modern graphic art, NO text, NO letters, NO people',
-    'Wide 16:9 serene bright library atrium bathed in cool morning sky light through tall floor-to-ceiling glass windows, heavily defocused into dreamy blue and pearl-white bokeh, open light left side for bold dark text, prestigious academic opportunity aesthetic, NO text, NO letters, NO people',
-    'Wide 16:9 crisp layered paper-cut mountain peaks rising toward a bright golden-hour horizon in shades of powder blue, cobalt, and misty white on the right, spacious bright sky area on the left for headline overlay, motivational journey-to-success metaphor, clean editorial illustration, NO text, NO letters, NO people',
-    'Wide 16:9 elegant glass prism ribbons in icy cyan, sky blue, and royal indigo floating gently against a luminous cool-white studio backdrop, refracting subtle hopeful rainbow-gold glints on the right edge, ultra-clean uncluttered academic tech wallpaper, NO text, NO letters, NO people',
-    'Wide 16:9 calm aerial view above a sea of soft sunlit white clouds at sunrise with deep cerulean sky gradients transitioning smoothly into bright mist on the left, uplifting sense of limitless future and study-abroad dreams, cinematic pastel color grading, NO text, NO letters, NO people',
-    'Wide 16:9 modern minimalist geometric constellation lines and delicate glowing sapphire light nodes arcing gracefully upward across the right side on a bright ice-blue to white gradient, clean global-education and STEM scholarship aesthetic, crisp vector-meets-photo polish, NO text, NO letters, NO people',
-    'Wide 16:9 soft watercolor wash in tranquil turquoise, periwinkle blue, and silver-white with delicate cold-press paper texture and faint golden shimmer flecks drifting upward near the right corner, airy bright left zone for effortless Thai text readability, NO text, NO letters, NO people',
-    'Wide 16:9 radiant ocean-blue silk wave backdrop swept with cool morning skylight and subtle ascending light streaks fading smoothly into crisp white on the left side, serene futuristic hope and clarity, studio-grade anti-banded gradient artwork, NO text, NO letters, NO people',
-  ],
-};
 
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
@@ -786,7 +739,7 @@ export default function HeroPortraitsTab() {
                 className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
               >
                 <Sparkles size={12} />
-                <span>สุ่ม Prompt ใหม่</span>
+                <span>สุ่ม Prompt ใหม่ ({(RANDOM_BG_PROMPTS[bgSection] || RANDOM_BG_PROMPTS.general).length} แบบ)</span>
               </button>
               <button
                 type="button"
