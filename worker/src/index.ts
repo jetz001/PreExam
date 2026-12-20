@@ -3551,7 +3551,8 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
         }
 
         const newsIdMatch = url.pathname.match(/^\/api\/news\/([a-zA-Z0-9_-]+)$/);
-        if (newsIdMatch && request.method === "GET") {
+        const isReservedNewsPath = newsIdMatch ? ["hero-top5", "agency-stats", "popular-keywords", "sources", "scrape"].includes(newsIdMatch[1]) : false;
+        if (newsIdMatch && !isReservedNewsPath && request.method === "GET") {
             try {
                 const id = newsIdMatch[1];
                 const doc = await getNewsById(env.DB, id);
