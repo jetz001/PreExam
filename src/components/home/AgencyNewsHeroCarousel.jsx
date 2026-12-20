@@ -13,6 +13,7 @@ import {
 import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion';
 import newsService from '../../services/newsService';
 import publicService from '../../services/publicService';
+import TransparentPortraitImg from '../common/TransparentPortraitImg';
 
 const MAX_AGENCIES = 5;
 const AUTO_SLIDE_MS = 6000;
@@ -467,19 +468,23 @@ export default function AgencyNewsHeroCarousel() {
                   </div>
                 </div>
 
-                {/* Right: Large Full-Height Female Officer Portrait (Scroll Parallax) */}
+                {/* Right: Large Full-Height Female Officer Portrait (Scroll Parallax + Auto BG Removal) */}
                 <motion.div
                   style={{ y: portraitParallaxY }}
                   className="lg:col-span-5 relative flex items-end justify-center self-stretch overflow-hidden -mb-6 sm:-mb-8 -mt-4 will-change-transform"
                 >
-                  <motion.img
-                    src={portraitSrc}
-                    alt={`เจ้าหน้าที่ ${current.department}`}
+                  <motion.div
                     initial={{ opacity: 0, y: 16, scale: 1.18 }}
                     animate={{ opacity: 1, y: 0, scale: 1.22 }}
                     transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                    className="h-[380px] sm:h-[460px] lg:h-[500px] w-auto object-contain object-bottom origin-center"
-                  />
+                    className="flex items-end justify-center origin-center"
+                  >
+                    <TransparentPortraitImg
+                      src={portraitSrc}
+                      alt={`เจ้าหน้าที่ ${current.department}`}
+                      className="h-[380px] sm:h-[460px] lg:h-[500px] w-auto object-contain object-bottom"
+                    />
+                  </motion.div>
                 </motion.div>
               </motion.div>
             </AnimatePresence>
