@@ -26,24 +26,44 @@ export async function removeStudioBackgroundToBlob(imageSrc) {
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   }
 
-  // Sample 4 corners to estimate studio background color
-  const corners = [
-    0,
-    (w - 1) * 4,
-    (h - 1) * w * 4,
-    ((h - 1) * w + (w - 1)) * 4,
+  // Sample border points (corners + top/left/right midpoints) and ignore dark subject pixels
+  // (e.g. a black skirt touching the bottom-right corner would skew a naive 4-corner average).
+  const sampleCoords = [
+    [0, 0],
+    [w - 1, 0],
+    [0, h - 1],
+    [w - 1, h - 1],
+    [Math.floor(w * 0.25), 0],
+    [Math.floor(w * 0.5), 0],
+    [Math.floor(w * 0.75), 0],
+    [0, Math.floor(h * 0.5)],
+    [w - 1, Math.floor(h * 0.5)],
   ];
+  const samples = sampleCoords.map(([x, y]) => {
+    const idx = (y * w + x) * 4;
+    const r = data[idx];
+    const g = data[idx + 1];
+    const b = data[idx + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return { r, g, b, maxC, sat: maxC - minC };
+  });
+  const brightNeutral = samples.filter((s) => s.maxC >= 200 && s.sat <= 35);
+  const chosen = brightNeutral.length > 0
+    ? brightNeutral
+    : [samples.reduce((best, s) => (s.maxC > best.maxC ? s : best), samples[0])];
+
   let bgR = 0;
   let bgG = 0;
   let bgB = 0;
-  for (const idx of corners) {
-    bgR += data[idx];
-    bgG += data[idx + 1];
-    bgB += data[idx + 2];
+  for (const s of chosen) {
+    bgR += s.r;
+    bgG += s.g;
+    bgB += s.b;
   }
-  bgR /= 4;
-  bgG /= 4;
-  bgB /= 4;
+  bgR /= chosen.length;
+  bgG /= chosen.length;
+  bgB /= chosen.length;
 
   const isBgPixel = (idx) => {
     const a = data[idx + 3];
