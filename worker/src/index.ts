@@ -3862,32 +3862,37 @@ if (url.pathname === "/api/admin/users" && request.method === "GET") {
             let provider = "";
             const errors: string[] = [];
 
-            // 1) Try Hugging Face Inference API (free with HF_TOKEN)
+            // 1) Try Hugging Face Inference API (free with HF_TOKEN) across active provider routes
             if (env.HF_TOKEN) {
-                try {
-                    const hfRes = await fetch(
-                        "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-                        {
+                const hfUrls = [
+                    "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0",
+                    "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev",
+                    "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-3.5-large-turbo",
+                ];
+                for (const hfUrl of hfUrls) {
+                    if (imgBytes) break;
+                    try {
+                        const hfRes = await fetch(hfUrl, {
                             method: "POST",
                             headers: {
                                 Authorization: `Bearer ${env.HF_TOKEN}`,
                                 "Content-Type": "application/json",
                             },
                             body: JSON.stringify({ inputs: finalPrompt }),
+                        });
+                        const ct = hfRes.headers.get("content-type") || "";
+                        if (hfRes.ok && ct.startsWith("image/")) {
+                            imgBytes = new Uint8Array(await hfRes.arrayBuffer());
+                            contentType = ct.split(";")[0];
+                            ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+                            provider = `huggingface:${hfUrl.split("/").pop()}`;
+                        } else {
+                            const errTxt = await hfRes.text();
+                            errors.push(`hf_${hfUrl.split("/").pop()}_${hfRes.status}: ${errTxt.slice(0, 120)}`);
                         }
-                    );
-                    const ct = hfRes.headers.get("content-type") || "";
-                    if (hfRes.ok && ct.startsWith("image/")) {
-                        imgBytes = new Uint8Array(await hfRes.arrayBuffer());
-                        contentType = ct.split(";")[0];
-                        ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-                        provider = "huggingface_flux";
-                    } else {
-                        const errTxt = await hfRes.text();
-                        errors.push(`hf_${hfRes.status}: ${errTxt.slice(0, 140)}`);
+                    } catch (err: any) {
+                        errors.push(`hf_err: ${err?.message || "failed"}`);
                     }
-                } catch (err: any) {
-                    errors.push(`hf_err: ${err?.message || "failed"}`);
                 }
             }
 
