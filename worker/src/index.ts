@@ -6703,6 +6703,131 @@ async function scrapeThaiJobMSociety(
     return foundDocs;
 }
 
+async function scrapeBmaKsbAnnouncements(
+    existingMap: Map<string, any>,
+    uaHeaders: Record<string, string>,
+    addLog: (msg: string) => void
+): Promise<any[]> {
+    const foundDocs: any[] = [];
+    const now = new Date();
+    const baseUrl = "https://webportal.bangkok.go.th";
+
+    try {
+        const res = await fetch(`${baseUrl}/ksb`, { headers: uaHeaders, redirect: "follow" });
+        if (!res.ok) {
+            addLog(`[Warning] BMA KSB webportal returned ${res.status}.`);
+            return foundDocs;
+        }
+        const html = await res.text();
+        const anchorRegex = /<a[^>]+href=["']([^"']*\/ksb\/page\/main\/[^"']+\/info\/\d+[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        const seenUrls = new Set<string>();
+        let match: RegExpExecArray | null;
+
+        while ((match = anchorRegex.exec(html)) !== null) {
+            const rawHref = match[1].trim();
+            const rawTitle = match[2]
+                .replace(/<[^>]+>/g, " ")
+                .replace(/&nbsp;/gi, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+
+            if (!rawTitle || !/รับสมัคร|สอบแข่งขัน|คัดเลือกเพื่อบรรจุ/.test(rawTitle)) continue;
+            if (/แก้ไขเพิ่มเติม|ขยายเวลา|รายชื่อ|ผู้มีสิทธิ|ผลสอบ|ขึ้นบัญชี|ยกเลิก/.test(rawTitle)) continue;
+
+            const externalLink = rawHref.startsWith("http") ? rawHref : `${baseUrl}${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+            if (seenUrls.has(externalLink) || existingMap.has(externalLink)) continue;
+            seenUrls.add(externalLink);
+
+            let detailText = rawTitle;
+            let announcementPdf = "";
+            let appStart = "";
+            let appEnd = "";
+
+            try {
+                const detailRes = await fetch(externalLink, { headers: uaHeaders, redirect: "follow" });
+                if (detailRes.ok) {
+                    const detailHtml = await detailRes.text();
+                    const pdfMatch = detailHtml.match(/href=["']([^"']*\.pdf[^"']*)["']/i);
+                    if (pdfMatch && pdfMatch[1]) {
+                        announcementPdf = pdfMatch[1].startsWith("http")
+                            ? pdfMatch[1]
+                            : new URL(pdfMatch[1], externalLink).toString();
+                    }
+                    const plain = detailHtml
+                        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+                        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+                        .replace(/<[^>]+>/g, " ")
+                        .replace(/&nbsp;/gi, " ")
+                        .replace(/\s+/g, " ")
+                        .trim();
+                    if (plain.length > 40) detailText = plain.slice(0, 1200);
+
+                    const dateRangeMatch = plain.match(
+                        /(?:ตั้งแต่วันที่|ระหว่างวันที่|รับสมัครวันที่)\s*(\d{1,2}\s+[ก-ฮ.]+\s+\d{4}|\d{1,2})\s*(?:ถึงวันที่|ถึง|[-–])\s*(\d{1,2}\s+[ก-ฮ.]+\s+\d{4})/i
+                    );
+                    if (dateRangeMatch) {
+                        appEnd = normalizeThaiJobDate(dateRangeMatch[2]);
+                        const rawStart = normalizeThaiJobDate(dateRangeMatch[1]);
+                        if (/^\d{1,2}$/.test(rawStart)) {
+                            const monthYear = appEnd.replace(/^\d{1,2}\s+/, "");
+                            appStart = `${rawStart} ${monthYear}`;
+                        } else {
+                            appStart = rawStart;
+                        }
+                    }
+                }
+            } catch {}
+
+            if (appEnd) {
+                const endDate = parseThaiDeadline(appEnd);
+                if (endDate && endDate < now) continue;
+            }
+
+            existingMap.set(externalLink, { external_link: externalLink });
+            const eduLevels = inferEducationLevelsFromText(`${rawTitle} ${detailText}`).join(", ");
+            const licenseInfo = detectProfessionalLicense({ title: rawTitle }, detailText);
+            const posInfo = inferThaiJobPositionType(rawTitle);
+
+            foundDocs.push({
+                id: crypto.randomUUID(),
+                title: rawTitle,
+                content: `กรุงเทพมหานคร (สำนักงาน ก.ก.) เปิดรับสมัคร: ${rawTitle}\n${appEnd ? `ช่วงเวลารับสมัคร: ${appStart || "-"} - ${appEnd}\n` : ""}ดูรายละเอียดและประกาศรับสมัครได้ที่ ${externalLink}`,
+                category: "งานราชการ",
+                agency: "กรุงเทพมหานคร (สำนักงาน ก.ก.)",
+                author: "ระบบอัตโนมัติ (กทม. ก.ก.)",
+                external_link: externalLink,
+                status: "published",
+                application_start: appStart,
+                application_end: appEnd,
+                education_levels: eduLevels,
+                education_requirement: "ตามประกาศ",
+                accepted_majors: "",
+                requires_license: licenseInfo.requires_license,
+                license_name: licenseInfo.license_name,
+                metadata: {
+                    ministry: "กรุงเทพมหานคร",
+                    department: "สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.)",
+                    organization: "กรุงเทพมหานคร",
+                    position_type: posInfo.position_type === "ข้าราชการพลเรือน" ? "ข้าราชการ กทม." : posInfo.position_type,
+                    job_category_id: posInfo.job_category_id,
+                    agency_logo: "",
+                    image_url: "",
+                    location: "กรุงเทพมหานคร",
+                    vacancy_count: "",
+                    source: "bma_ksb",
+                    announcement_pdf: announcementPdf,
+                },
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+            });
+        }
+    } catch (err) {
+        addLog(`[Warning] BMA KSB scrape failed: ${String(err)}`);
+    }
+
+    return foundDocs;
+}
+
 async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
     const addLog = logFn || ((msg: string) => console.log(msg));
     const uaHeaders = {
@@ -6882,6 +7007,14 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
             newDocs.push(...mSocietyDocs);
         }
         addLog(`[ThaiJob พม.] Completed scan of ${THAIJOB_MSOCIETY_AGENCIES.length} agencies -> ${mSocietyDocs.length} new.`);
+
+        // 4) Scrape Bangkok Metropolitan Administration (กทม. / สำนักงาน ก.ก.)
+        addLog('[Network] Fetching BMA (กทม. สำนักงาน ก.ก.) announcements...');
+        const bmaDocs = await scrapeBmaKsbAnnouncements(existingMap, uaHeaders, addLog);
+        if (bmaDocs.length > 0) {
+            newDocs.push(...bmaDocs);
+        }
+        addLog(`[BMA ก.ก.] Completed scan -> ${bmaDocs.length} new.`);
 
         if (updateEduOps.length > 0) {
             addLog(`[System] Backfilling education & position_type for ${updateEduOps.length} existing jobs...`);
