@@ -6778,20 +6778,20 @@ async function scrapeBmaKsbAnnouncements(
                 }
             } catch {}
 
-            if (appEnd) {
-                const endDate = parseThaiDeadline(appEnd);
-                if (endDate && endDate < now) continue;
-            }
+            if (!appEnd) continue;
+            const endDate = parseThaiDeadline(appEnd);
+            if (endDate && endDate < now) continue;
 
             existingMap.set(externalLink, { external_link: externalLink });
             const eduLevels = inferEducationLevelsFromText(`${rawTitle} ${detailText}`).join(", ");
             const licenseInfo = detectProfessionalLicense({ title: rawTitle }, detailText);
             const posInfo = inferThaiJobPositionType(rawTitle);
+            const isCivil = posInfo.job_category_id === 1 || /กทม\.|กรุงเทพมหานคร|ข้าราชการ/.test(rawTitle);
 
             foundDocs.push({
                 id: crypto.randomUUID(),
                 title: rawTitle,
-                content: `กรุงเทพมหานคร (สำนักงาน ก.ก.) เปิดรับสมัคร: ${rawTitle}\n${appEnd ? `ช่วงเวลารับสมัคร: ${appStart || "-"} - ${appEnd}\n` : ""}ดูรายละเอียดและประกาศรับสมัครได้ที่ ${externalLink}`,
+                content: `กรุงเทพมหานคร (สำนักงาน ก.ก.) เปิดรับสมัคร: ${rawTitle}\nช่วงเวลารับสมัคร: ${appStart || "-"} - ${appEnd}\nดูรายละเอียดและประกาศรับสมัครได้ที่ ${externalLink}`,
                 category: "งานราชการ",
                 agency: "กรุงเทพมหานคร (สำนักงาน ก.ก.)",
                 author: "ระบบอัตโนมัติ (กทม. ก.ก.)",
@@ -6808,9 +6808,9 @@ async function scrapeBmaKsbAnnouncements(
                     ministry: "กรุงเทพมหานคร",
                     department: "สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.)",
                     organization: "กรุงเทพมหานคร",
-                    position_type: posInfo.position_type === "ข้าราชการพลเรือน" ? "ข้าราชการ กทม." : posInfo.position_type,
-                    job_category_id: posInfo.job_category_id,
-                    agency_logo: "",
+                    position_type: posInfo.job_category_id === 2 ? "พนักงานราชการ" : isCivil ? "ข้าราชการ กทม." : posInfo.position_type,
+                    job_category_id: isCivil ? 1 : posInfo.job_category_id,
+                    agency_logo: "https://preexam.online/api/media/uploads/bma_ksb_logo.png",
                     image_url: "",
                     location: "กรุงเทพมหานคร",
                     vacancy_count: "",
