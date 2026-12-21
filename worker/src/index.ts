@@ -6703,7 +6703,109 @@ async function scrapeThaiJobMSociety(
     return foundDocs;
 }
 
+async function extractPositionsFromPdfWithAI(
+    ai: Ai | undefined,
+    pdfUrl: string,
+    contextTitle: string,
+    uaHeaders: Record<string, string>,
+    addLog: (msg: string) => void
+): Promise<Array<{
+    title: string;
+    vacancy_count: number | string;
+    education_levels: string[];
+    education_requirement: string;
+    accepted_majors: string[];
+    requires_license: boolean;
+    license_name: string;
+}>> {
+    if (!ai || !pdfUrl) return [];
+    try {
+        const pdfRes = await fetch(pdfUrl, { headers: uaHeaders, redirect: "follow" });
+        if (!pdfRes.ok) {
+            addLog(`[Warning] Failed to fetch PDF (${pdfRes.status}): ${pdfUrl}`);
+            return [];
+        }
+        const contentLen = Number(pdfRes.headers.get("content-length") || "0");
+        if (contentLen > 15 * 1024 * 1024) {
+            addLog(`[Warning] Skipping oversized PDF (${Math.round(contentLen / 1024 / 1024)}MB): ${pdfUrl}`);
+            return [];
+        }
+        const buf = await pdfRes.arrayBuffer();
+        if (buf.byteLength < 1000) return [];
+
+        const mdRes = await ai.toMarkdown({
+            name: "announcement.pdf",
+            blob: new Blob([buf], { type: "application/pdf" }),
+        });
+
+        if (mdRes.format !== "markdown" || !mdRes.data || mdRes.data.trim().length < 80) {
+            addLog(`[Warning] PDF toMarkdown returned insufficient text for "${contextTitle}" (possibly scanned image).`);
+            return [];
+        }
+
+        const rawMd = mdRes.data.replace(/\s+\n/g, "\n").trim();
+        const trimmedMd = rawMd.length > 18000 ? rawMd.slice(0, 18000) : rawMd;
+
+        const prompt = `คุณคือผู้เชี่ยวชาญการอ่านประกาศรับสมัครสอบราชการไทย
+หัวข้อประกาศ: ${contextTitle}
+
+จงสกัด "รายการตำแหน่งที่เปิดรับสมัครทั้งหมด" จากข้อความประกาศด้านล่างออกมาเป็น JSON Array เท่านั้น (ห้ามมีข้อความอื่นนอก JSON Array)
+รูปแบบแต่ละ element:
+{
+  "title": "ชื่อตำแหน่ง เช่น พยาบาลวิชาชีพปฏิบัติการ",
+  "vacancy_count": 60,
+  "education_levels": ["ป.ตรี"],
+  "education_requirement": "สรุปวุฒิการศึกษาที่รับสมัครแบบกระชับ",
+  "accepted_majors": ["สาขาวิชาที่รับ"],
+  "requires_license": true,
+  "license_name": "ชื่อใบอนุญาตประกอบวิชาชีพ หรือสตริงว่างถ้าไม่ต้องใช้"
+}
+
+กฎ:
+1. ถ้ามีหลายตำแหน่งให้แยก 1 object ต่อ 1 ตำแหน่งให้ครบทุกตำแหน่ง
+2. vacancy_count ต้องเป็นตัวเลขจำนวนเต็ม (ถ้าไม่ระบุให้ใส่ 1)
+3. education_levels ให้เลือกจาก ["ม.6", "ปวช.", "ปวส.", "ประกาศนียบัตร", "ป.ตรี", "ป.โท", "ป.เอก"]
+4. ถ้าไม่พบรายการตำแหน่งที่ชัดเจน ให้คืนค่า []
+
+เนื้อหาประกาศ:
+${trimmedMd}`;
+
+        const aiRes: any = await ai.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast" as any, {
+            messages: [
+                { role: "system", content: "Return strictly a valid JSON array. No markdown fences, no commentary." },
+                { role: "user", content: prompt },
+            ],
+            max_tokens: 3500,
+            temperature: 0.1,
+        });
+
+        const rawText = String(aiRes?.response || aiRes?.result?.response || "").trim();
+        const startIdx = rawText.indexOf("[");
+        const endIdx = rawText.lastIndexOf("]");
+        if (startIdx === -1 || endIdx <= startIdx) return [];
+
+        const parsed = JSON.parse(rawText.slice(startIdx, endIdx + 1));
+        if (!Array.isArray(parsed)) return [];
+
+        return parsed
+            .filter((p: any) => p && typeof p.title === "string" && p.title.trim().length >= 3)
+            .map((p: any) => ({
+                title: p.title.trim(),
+                vacancy_count: Number(p.vacancy_count) > 0 ? Number(p.vacancy_count) : 1,
+                education_levels: Array.isArray(p.education_levels) ? p.education_levels.map(String) : [],
+                education_requirement: typeof p.education_requirement === "string" ? p.education_requirement.trim() : "ตามประกาศ",
+                accepted_majors: Array.isArray(p.accepted_majors) ? p.accepted_majors.map(String) : [],
+                requires_license: Boolean(p.requires_license),
+                license_name: typeof p.license_name === "string" ? p.license_name.trim() : "",
+            }));
+    } catch (err) {
+        addLog(`[Warning] AI PDF extraction failed for "${contextTitle}": ${String(err)}`);
+        return [];
+    }
+}
+
 async function scrapeBmaKsbAnnouncements(
+    env: Env,
     existingMap: Map<string, any>,
     uaHeaders: Record<string, string>,
     addLog: (msg: string) => void
@@ -6783,6 +6885,62 @@ async function scrapeBmaKsbAnnouncements(
             if (endDate && endDate < now) continue;
 
             existingMap.set(externalLink, { external_link: externalLink });
+
+            // Try extracting individual positions from the announcement PDF via Workers AI (keyless)
+            const aiPositions = announcementPdf
+                ? await extractPositionsFromPdfWithAI(env.AI, announcementPdf, rawTitle, uaHeaders, addLog)
+                : [];
+
+            if (aiPositions.length > 0) {
+                addLog(`[BMA ก.ก.] AI extracted ${aiPositions.length} positions from PDF for "${rawTitle}".`);
+                aiPositions.forEach((pos, idx) => {
+                    const posLink = `${externalLink}#pos=${idx + 1}`;
+                    if (existingMap.has(posLink)) return;
+                    existingMap.set(posLink, { external_link: posLink });
+
+                    const fallbackEdu = inferEducationLevelsFromText(`${pos.title} ${pos.education_requirement}`);
+                    const eduArr = pos.education_levels.length > 0 ? pos.education_levels : fallbackEdu;
+                    const licenseInfo = detectProfessionalLicense({ title: pos.title }, pos.education_requirement);
+                    const posInfo = inferThaiJobPositionType(`${rawTitle} ${pos.title}`);
+                    const isCivil = posInfo.job_category_id === 1 || /กทม\.|กรุงเทพมหานคร|ข้าราชการ/.test(rawTitle);
+
+                    foundDocs.push({
+                        id: crypto.randomUUID(),
+                        title: pos.title,
+                        content: `สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.) ${rawTitle}\nตำแหน่ง: ${pos.title} (${pos.vacancy_count} อัตรา)\nช่วงเวลารับสมัคร: ${appStart || "-"} - ${appEnd}\nดูรายละเอียดและประกาศรับสมัครได้ที่ ${externalLink}`,
+                        category: "งานราชการ",
+                        agency: "สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.)",
+                        author: "ระบบอัตโนมัติ (กทม. ก.ก. AI)",
+                        external_link: posLink,
+                        status: "published",
+                        application_start: appStart,
+                        application_end: appEnd,
+                        education_levels: JSON.stringify(eduArr),
+                        education_requirement: pos.education_requirement || "ตามประกาศ",
+                        accepted_majors: JSON.stringify(pos.accepted_majors || []),
+                        requires_license: pos.requires_license ? 1 : licenseInfo.requires_license,
+                        license_name: pos.license_name || licenseInfo.license_name,
+                        metadata: {
+                            ministry: "กรุงเทพมหานคร",
+                            department: "สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.)",
+                            organization: "กรุงเทพมหานคร",
+                            position_type: posInfo.job_category_id === 2 ? "พนักงานราชการ" : isCivil ? "ข้าราชการ กทม." : posInfo.position_type,
+                            job_category_id: isCivil ? 1 : posInfo.job_category_id,
+                            agency_logo: "https://preexam.online/api/media/uploads/bma_ksb_logo.png",
+                            image_url: "",
+                            location: "กรุงเทพมหานคร",
+                            vacancy_count: pos.vacancy_count,
+                            source: "bma_ksb",
+                            source_url: externalLink,
+                            announcement_pdf: announcementPdf,
+                        },
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    });
+                });
+                continue;
+            }
+
             const eduLevels = inferEducationLevelsFromText(`${rawTitle} ${detailText}`).join(", ");
             const licenseInfo = detectProfessionalLicense({ title: rawTitle }, detailText);
             const posInfo = inferThaiJobPositionType(rawTitle);
@@ -6793,7 +6951,7 @@ async function scrapeBmaKsbAnnouncements(
                 title: rawTitle,
                 content: `กรุงเทพมหานคร (สำนักงาน ก.ก.) เปิดรับสมัคร: ${rawTitle}\nช่วงเวลารับสมัคร: ${appStart || "-"} - ${appEnd}\nดูรายละเอียดและประกาศรับสมัครได้ที่ ${externalLink}`,
                 category: "งานราชการ",
-                agency: "กรุงเทพมหานคร (สำนักงาน ก.ก.)",
+                agency: "สำนักงานคณะกรรมการข้าราชการกรุงเทพมหานคร (ก.ก.)",
                 author: "ระบบอัตโนมัติ (กทม. ก.ก.)",
                 external_link: externalLink,
                 status: "published",
@@ -6815,6 +6973,7 @@ async function scrapeBmaKsbAnnouncements(
                     location: "กรุงเทพมหานคร",
                     vacancy_count: "",
                     source: "bma_ksb",
+                    source_url: externalLink,
                     announcement_pdf: announcementPdf,
                 },
                 created_at: new Date().toISOString(),
@@ -6840,7 +6999,21 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
         ).all();
         const existingMap = new Map<string, any>();
         for (const j of (results || []) as any[]) {
-            if (j.external_link) existingMap.set(j.external_link, j);
+            if (j.external_link) {
+                existingMap.set(j.external_link, j);
+                const baseLink = String(j.external_link).split("#pos=")[0];
+                if (baseLink && !existingMap.has(baseLink)) {
+                    existingMap.set(baseLink, j);
+                }
+            }
+            if (typeof j.metadata === "string" && j.metadata.includes("source_url")) {
+                try {
+                    const m = JSON.parse(j.metadata);
+                    if (m?.source_url && !existingMap.has(m.source_url)) {
+                        existingMap.set(m.source_url, j);
+                    }
+                } catch {}
+            }
         }
         const newDocs: any[] = [];
         const updateEduOps: any[] = [];
@@ -7010,7 +7183,7 @@ async function runOcscScraperJob(env: Env, logFn?: (msg: string) => void) {
 
         // 4) Scrape Bangkok Metropolitan Administration (กทม. / สำนักงาน ก.ก.)
         addLog('[Network] Fetching BMA (กทม. สำนักงาน ก.ก.) announcements...');
-        const bmaDocs = await scrapeBmaKsbAnnouncements(existingMap, uaHeaders, addLog);
+        const bmaDocs = await scrapeBmaKsbAnnouncements(env, existingMap, uaHeaders, addLog);
         if (bmaDocs.length > 0) {
             newDocs.push(...bmaDocs);
         }
