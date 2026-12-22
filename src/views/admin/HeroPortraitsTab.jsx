@@ -26,7 +26,7 @@ const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
 
 const DEFAULT_HERO_PROMPT =
-  'Ignore previous context and generate a completely fresh standalone image: Full-body studio portrait of a pretty young Thai female office specialist wearing a bright stylish beige, ivory, or soft pastel blazer with crisp white shirt (NOT dark navy blue), warm confident smile, relaxed standing pose, isolated on a pure clean white studio background, soft commercial studio lighting, sharp photorealistic photography';
+  'Ignore previous context and generate a completely fresh standalone image: Full-body studio portrait of a pretty young Thai female office specialist with a graceful hourglass figure, wearing a bright stylish beige, ivory, or soft pastel blazer with crisp white shirt (NOT dark navy blue), warm confident smile, relaxed standing pose, isolated on a pure clean white studio background, soft commercial studio lighting, sharp photorealistic photography';
 
 export default function HeroPortraitsTab() {
   const queryClient = useQueryClient();
