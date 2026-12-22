@@ -14,6 +14,7 @@ import {
   Upload,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import adminApi from '../../services/adminApi';
@@ -42,6 +43,7 @@ export default function HeroPortraitsTab() {
   const [bgLabel, setBgLabel] = useState('');
   const [bgPrompt, setBgPrompt] = useState(DEFAULT_BG_PROMPTS.general);
   const [batchRemovingBg, setBatchRemovingBg] = useState(false);
+  const [previewItem, setPreviewItem] = useState(null);
 
   const { data: allHeroAssets = [], isLoading: loadingPortraits } = useQuery({
     queryKey: ['hero_portraits'],
@@ -597,16 +599,24 @@ export default function HeroPortraitsTab() {
                     : 'border-slate-200/60 bg-slate-100/70 opacity-60'
                 }`}
               >
-                <div className="relative flex h-44 items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3">
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(item)}
+                  title="คลิกเพื่อขยายรูป"
+                  className="group relative flex h-44 w-full items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
                   <img
                     src={item.image_url}
                     alt={item.label || 'Hero portrait'}
-                    className="h-full w-auto object-contain"
+                    className="h-full w-auto object-contain transition-transform duration-200 group-hover:scale-105"
                   />
                   <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     #{item.sort_order ?? 0}
                   </span>
-                </div>
+                  <span className="absolute bottom-2 right-2 rounded-lg bg-black/65 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                    <ZoomIn size={14} />
+                  </span>
+                </button>
 
                 <div>
                   <div className="text-xs font-bold text-slate-900 truncate">
@@ -817,16 +827,24 @@ export default function HeroPortraitsTab() {
                     : 'border-slate-200/60 bg-slate-100/70 opacity-60'
                 }`}
               >
-                <div className="relative flex h-36 items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3">
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(bg)}
+                  title="คลิกเพื่อขยายรูป"
+                  className="group relative flex h-36 w-full items-center justify-center rounded-xl bg-slate-50 overflow-hidden mb-3 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
                   <img
                     src={bg.image_url}
                     alt={bg.label || 'Hero background'}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                   />
                   <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     #{bg.sort_order ?? 0}
                   </span>
-                </div>
+                  <span className="absolute bottom-2 right-2 rounded-lg bg-black/65 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                    <ZoomIn size={14} />
+                  </span>
+                </button>
 
                 <div>
                   <div className="text-xs font-bold text-slate-900 truncate">
@@ -870,6 +888,47 @@ export default function HeroPortraitsTab() {
         )}
       </div>
         </>
+      )}
+
+      {/* Lightbox Preview Modal */}
+      {previewItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-4xl w-full rounded-2xl bg-white p-4 shadow-2xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <h4 className="text-sm font-bold text-slate-900 truncate">
+                  {previewItem.label || 'ดูรูปภาพขนาดใหญ่'}
+                </h4>
+                {previewItem.ministry_tag && (
+                  <p className="text-xs text-slate-500 truncate">{previewItem.ministry_tag}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="ปิดหน้าต่างขยายรูป"
+                className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex items-center justify-center rounded-xl bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%),linear-gradient(-45deg,#e2e8f0_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e2e8f0_75%),linear-gradient(-45deg,transparent_75%,#e2e8f0_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0] bg-white p-4 overflow-hidden">
+              <img
+                src={previewItem.image_url}
+                alt={previewItem.label || 'Preview'}
+                className="max-h-[78vh] max-w-full object-contain rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
