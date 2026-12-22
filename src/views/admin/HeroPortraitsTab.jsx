@@ -20,6 +20,7 @@ import adminApi from '../../services/adminApi';
 import LandingHeroCardsPanel from './LandingHeroCardsPanel';
 import { removeStudioBackgroundToBlob } from '../../utils/removePortraitBg';
 import { DEFAULT_BG_PROMPTS, RANDOM_BG_PROMPTS } from '../../utils/heroBgPrompts';
+import { RANDOM_HERO_PORTRAIT_PROMPTS } from '../../utils/heroPortraitPrompts';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all';
@@ -468,7 +469,21 @@ export default function HeroPortraitsTab() {
               <label className="block text-xs font-semibold text-slate-600">
                 AI Prompt เริ่มต้น (แก้ไขเพิ่มเติมได้ก่อนกดเจนรูป)
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pool = RANDOM_HERO_PORTRAIT_PROMPTS.filter((p) => p !== aiPrompt);
+                    const picked = pool[Math.floor(Math.random() * pool.length)] || RANDOM_HERO_PORTRAIT_PROMPTS[0];
+                    setAiPrompt(picked);
+                    toast.success(`สุ่ม Prompt สำเร็จ (${RANDOM_HERO_PORTRAIT_PROMPTS.length} แบบ)`);
+                  }}
+                  disabled={promptMutation.isPending || generateMutation.isPending}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:text-emerald-800 disabled:opacity-60"
+                >
+                  <RefreshCw size={12} />
+                  <span>สุ่ม Prompt ({RANDOM_HERO_PORTRAIT_PROMPTS.length} แบบ)</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => promptMutation.mutate()}
@@ -476,7 +491,7 @@ export default function HeroPortraitsTab() {
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-fuchsia-600 hover:text-fuchsia-800 disabled:opacity-60"
                 >
                   <Sparkles size={12} className={promptMutation.isPending ? 'animate-spin' : ''} />
-                  <span>{promptMutation.isPending ? 'กำลังคิด Prompt...' : 'เจน Prompt ใหม่ (สุ่มท่า)'}</span>
+                  <span>{promptMutation.isPending ? 'กำลังคิด Prompt...' : 'เจน Prompt ใหม่ (สุ่มท่า AI)'}</span>
                 </button>
                 <button
                   type="button"
